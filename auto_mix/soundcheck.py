@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .desk.scale import fader_db, fader_raw
-from .levels import loudness, percentile, power, proper, to_db
+from .levels import LOUD_HISS_DB, hiss, loudness, percentile, power, proper, to_db
 
 NEED_S = {"fly": 20.0, "inst": 8.0, "band": 15.0, "vox": 12.0}
 KEEP_S = 120.0  # how far back it listens
@@ -101,6 +101,7 @@ class Part:
     last_loud: float = -99.0
     full_s: float = 0.0
     jump_s: float = 0.0
+    hiss: bool = False  # the mic only puts out steady noise: probably switched off
     top: float = -99.0  # loudest second of proper singing
     second: deque[float] = field(default_factory=lambda: deque(maxlen=20))
     sent: Echoes = field(default_factory=Echoes)
@@ -359,6 +360,11 @@ class Soundcheck:
     def _measure(self, p: Part, need: float) -> None:
         with_band = p.vocal
         frames = [(dt, db) for _, dt, db, on in p.frames if on or not with_band]
+        p.hiss = False
+        if p.vocal and (secs := sum(dt for dt, _ in frames)) > 0:
+            noise = hiss([db for _, db in frames], len(frames) / secs)
+            p.hiss = noise[-1] and frames[-1][1] > LOUD_HISS_DB
+            frames = [f for f, h in zip(frames, noise, strict=True) if not h]
         cut = proper([db for _, db in frames], p.vocal)
         good = [(dt, db) for dt, db in frames if db >= cut]
         p.heard = sum(dt for dt, _ in good)
@@ -552,6 +558,8 @@ class Soundcheck:
             frac = 1.0
         elif p.down:
             state, note = "fader down", "Bring its fader up"
+        elif p.hiss:
+            state, note = "hiss", "Only hiss. Is the mic on?"
         elif p.heard >= need:
             state, note = "heard", "Waiting for more of the band"
         elif p.heard > 0:
@@ -583,6 +591,8 @@ class Soundcheck:
             if left:
                 p = left[0]
                 what = "sing over the band" if p.vocal else "play"
+                if p.hiss:
+                    return say("Only hearing hiss from", p.name, "Is the mic switched on?", p.kind)
                 more = f"to {what} for {_secs(NEED_S['fly'] - p.heard)}"
                 return say("Keep mucking around. Still need", p.name, more, p.kind)
             return say("Heard everyone", "SETTING", "Faders are moving", "all")
@@ -601,6 +611,8 @@ class Soundcheck:
                 return say("Fader is all the way down", p.name, "Bring it up on the desk, or Skip", p.kind)
             if p.set_level is not None and what == "vox":
                 return say("Got it", p.name, "Fader is moving", p.kind)
+            if p.hiss:
+                return say("Only hearing hiss from", p.name, "Is the mic switched on?", p.kind)
             s = NEED_S[what] - p.heard
             return say("Band keeps playing the chorus" if what == "vox" else "On your own", p.name,
                        f"{'Sing' if what == 'vox' else 'Play'} now, full gig volume. {s:.0f} s", p.kind)

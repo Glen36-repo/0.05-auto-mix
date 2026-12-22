@@ -213,7 +213,8 @@ def test_level_and_ceiling_are_kept_sensible(app):
 
 
 def test_analyse_fix_and_keep(app, desk):
-    app._history.extend((i / 10, {"stew": -22.0 if i % 60 < 40 else -45.0, "chris": -28.0 if i % 60 < 40 else -45.0,
+    app._history.extend((i / 10, {"stew": -22.0 + i // 5 % 2 * 6 if i % 60 < 40 else -45.0,
+                                  "chris": -28.0 + i // 5 % 2 * 6 if i % 60 < 40 else -45.0,
                                   "jamie": -45.0, "jamie_gtr": -16.0, "chris_gtr": -15.5, "bass": -17.0, "drums": -21.0,
                                   "acoustic": -96.0, "pad": -96.0}) for i in range(-3000, 0))
     app.run_analyse()

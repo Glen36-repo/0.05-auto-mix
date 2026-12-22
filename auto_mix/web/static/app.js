@@ -36,7 +36,7 @@ function makeStrip(p) {
     put($('b', now), q.now === null ? '\u2013' : num(q.now));
     put($('span', dk), q.desk_is === 'sub send' ? 'Sub' : 'Desk'); put($('b', dk), desk(q.desk_db));
     const diff = q.now === null ? 0 : Math.abs(q.now - q.target).toFixed(1);
-    const [text, cls] = { 'on target': ['ON TARGET', 'ok'], low: ['LOW ' + diff, 'warn'], high: ['HIGH ' + diff, 'warn'], muted: ['MUTED', ''], 'no signal': ['NO SIGNAL', ''], 'fader down': ['FADER DOWN', ''],
+    const [text, cls] = { 'on target': ['ON TARGET', 'ok'], low: ['LOW ' + diff, 'warn'], high: ['HIGH ' + diff, 'warn'], muted: ['MUTED', ''], 'no signal': ['NO SIGNAL', ''], 'fader down': ['FADER DOWN', ''], playing: ['PLAYING', ''], hiss: ['HISS. MIC OFF?', 'warn'],
       'desk muted': ['MUTED ON DESK', 'warn'], 'desk on': ['ON AT DESK', 'warn'], 'still in sub': ['STILL IN SUB', 'warn'], 'no desk': ['NO DESK', ''] }[q.status];
     const c = $('.chip', s); put(c, text); c.className = 'chip ' + cls;
     mute.setAttribute('aria-pressed', q.muted_in_preset);

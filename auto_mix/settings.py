@@ -88,8 +88,8 @@ def check(d: dict[str, Any]) -> None:
             raise SettingsError("two parts share an id")
         if len(set(chans)) != len(chans):
             raise SettingsError("two parts share a desk channel")
-        if any(not isinstance(c, int) or not 1 <= c <= 32 for c in chans):
-            raise SettingsError("desk channels are 1 to 32")
+        if any(not isinstance(c, int) or not 1 <= c <= 24 for c in chans):
+            raise SettingsError("desk channels are 1 to 24, the ones the 24R sends meters for")
         if any(p["kind"] not in KINDS or not p["channels"] for p in d["parts"]):
             raise SettingsError("every part needs a known kind and at least one channel")
         if any(m["mix"] not in (11, 12) for m in d["low_mixes"]):
@@ -97,7 +97,7 @@ def check(d: dict[str, Any]) -> None:
         if d["active"] not in d["presets"]:
             raise SettingsError("the active preset doesn't exist")
         ch = d["mic"]["channel"]
-        if ch is not None and (not isinstance(ch, int) or not 1 <= ch <= 32 or ch in chans):
+        if ch is not None and (not isinstance(ch, int) or not 1 <= ch <= 24 or ch in chans):
             raise SettingsError("the FOH mic needs a desk channel of its own")
         for pr in d["presets"].values():
             if not 50 <= pr["ceiling"] <= 115 or any(not 50 <= v <= pr["ceiling"] for v in pr["level"].values()):

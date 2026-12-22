@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2 (23/12/2026)
+- A wireless mic that's switched off can put out hiss as loud as the singer (STEW's does). The app now knows it isn't singing: the soundcheck, Learn, Analyse and the levels all ignore it, and the screen asks if the mic is on.
+- One instrument playing on its own shows PLAYING, not NO SIGNAL.
+- The FOH mic can only go on channels 1 to 24, the ones the 24R sends meters for.
+
 ## 0.2.1 (23/12/2026)
 - Fixed: a short network stall could make the app think someone had grabbed every fader, and let go of them. Found on the real 24R.
 - A hand on a send to the sub or bass cab is now noticed too.

@@ -8,9 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .levels import loudness, percentile, power, proper, to_db
+from .levels import hiss, loudness, percentile, power, proper, to_db
 
-FRAME_S = 0.1
 ENOUGH_S = 15.0
 LEVEL_DB = 1.0
 SPREAD_DB = 9.0
@@ -26,14 +25,14 @@ def _minus(v: float) -> str:
     return "0.0" if abs(v) < 0.05 else f"{v:+.1f}".replace("-", "\u2212")
 
 
-def analyse(frames: list[dict[str, float]], parts: list[dict[str, Any]]) -> dict[str, Any]:
-    """frames: part id to dB, 10 a second. parts: id, name, kind, target, fader (dB), pan (0 to 1 or None), muted."""
+def analyse(frames: list[dict[str, float]], parts: list[dict[str, Any]], frame_s: float = 0.1) -> dict[str, Any]:
+    """frames: part id to dB, one every `frame_s`. parts: id, name, kind, target, fader (dB), pan (0 to 1 or None), muted."""
     parts = [p for p in parts if not p["muted"] and p["fader"] > -60]
     band = [p for p in parts if p["kind"] != "vox"]
     need = max(1, -(-len(band) // 2))
     cuts = {p["id"]: proper([f[p["id"]] for f in frames], False) for p in band}
     playing = [f for f in frames if not band or sum(f[p["id"]] >= cuts[p["id"]] for p in band) >= need]
-    seconds = len(playing) * FRAME_S
+    seconds = len(playing) * frame_s
     out: dict[str, Any] = {"seconds": round(seconds), "enough": seconds >= ENOUGH_S, "vocals": [], "guitars": [], "finds": []}
     if not out["enough"]:
         return out
@@ -41,17 +40,19 @@ def analyse(frames: list[dict[str, float]], parts: list[dict[str, Any]]) -> dict
     heard: dict[str, dict[str, float]] = {}
     for p in parts:
         vals = [f[p["id"]] for f in playing]
+        if p["kind"] == "vox":
+            vals = [v for v, h in zip(vals, hiss(vals, 1 / frame_s), strict=True) if not h]
         cut = proper(vals, p["kind"] == "vox")
         good = [v for v in vals if v >= cut]
         level = loudness(good)
-        if level is None or len(good) * FRAME_S < 5.0:
+        if level is None or len(good) * frame_s < 5.0:
             continue
         info = {"level": level}
         if p["kind"] == "vox":
-            lines = _blocks(good, 4)  # 0.4 s, about a word
+            lines = _blocks(good, max(1, round(0.4 / frame_s)))  # 0.4 s, about a word
             info |= {"quiet": percentile(lines, 10), "loud": percentile(lines, 90)}
         elif p["kind"] == "gtr":
-            secs = _blocks(good, 10)
+            secs = _blocks(good, max(1, round(1 / frame_s)))
             rhythm = percentile(secs, 40)
             solo = [s for s in secs if s >= rhythm + SOLO_DB]
             if len(solo) >= SOLO_S and len(solo) < len(secs) / 2:  # a solo or boost: not part of the rhythm level

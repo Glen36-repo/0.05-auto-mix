@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import random
 import time
 
 import pytest
@@ -22,7 +23,8 @@ def feed(app, seconds=14.0):
     app.levels.clear()
     plays = {1: -22, 2: -24, 3: -23, 6: -17, 7: -16, 8: -15.5, 9: -21, 10: -21}
     for i in range(int(seconds * 20)):
-        app.levels.add(now - seconds + i / 20, {c: plays.get(c, -96.0) for c in range(1, 33)})
+        wobble = 4 if i // 5 % 2 else -4  # voices move about; steady noise is not a voice
+        app.levels.add(now - seconds + i / 20, {c: plays.get(c, -96.0) + (wobble if c < 4 else 0) for c in range(1, 33)})
 
 
 # ---------------------------------------------------------------- view only
@@ -268,6 +270,37 @@ def test_level_ignores_gaps_and_single_hits():
     assert gappy.average([1])[1] == pytest.approx(10, abs=0.2)
     gappy.add(15.0, {1: 0.0})  # one hit
     assert gappy.average([1])[0] < -16
+
+
+def test_learn_does_not_save_wireless_hiss_as_the_singer(app):
+    feed(app, 0.1)
+    app.link.on_levels = None
+    time.sleep(0.2)
+    rng, now = random.Random(2), time.monotonic()
+    app.levels.clear()
+    for i in range(240):
+        lv = {c: {6: -17, 7: -16, 8: -15.5, 9: -21, 10: -21}.get(c, -96.0) for c in range(1, 33)}
+        app.levels.add(now - 15 + i / 16, lv | {1: -19.8 + rng.uniform(-1.6, 2.0)})
+    assert part(app, "stew")["status"] == "hiss" and part(app, "stew")["now"] is None
+    before = app.settings.preset["targets"]["house"]["stew"]
+    app.ask_learn()
+    assert "STEW" in " ".join(app.snapshot()["ask"]["warnings"])
+    do(app, app.ask_learn)
+    assert app.settings.preset["targets"]["house"]["stew"] == before
+    # hiss on its own isn't someone playing, so the speaker check can run
+    app.levels.clear()
+    for i in range(240):
+        app.levels.add(now - 15 + i / 16, {c: -96.0 for c in range(1, 33)} | {1: -19.8 + rng.uniform(-1.6, 2.0)})
+    assert not app.signal()
+
+
+def test_one_instrument_on_its_own_shows_as_playing(app):
+    app.link.on_levels = None
+    now = time.monotonic()
+    app.levels.clear()
+    for i in range(200):
+        app.levels.add(now - 12 + i / 16, {c: -23.5 if c == 7 else -96.0 for c in range(1, 33)})
+    assert part(app, "jamie_gtr")["status"] == "playing"
 
 
 def test_band_line_holds_when_most_of_the_band_stops(app):

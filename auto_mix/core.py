@@ -207,7 +207,7 @@ class AutoMix:
         out: dict[str, tuple[float | None, float]] = {}
         instruments, playing = 0, list[tuple[float, float]]()
         for p in self.settings.parts:
-            avg, secs = self.levels.average(p["channels"])
+            avg, secs = self.levels.average(p["channels"], p["kind"] == "vox")
             fader = fader_db(self.link.get(self._level_key(p, pa)))
             out[p["id"]] = (None if avg is None or fader <= OFF_DB else avg + fader, secs)
             if p["kind"] == "vox" or self.desk_muted(p):
@@ -223,7 +223,11 @@ class AutoMix:
         return out, self._line
 
     def signal(self) -> bool:
-        return any(self.levels.playing(p["channels"]) and not self.desk_muted(p) for p in self.settings.parts)
+        return any(self.levels.playing(p["channels"]) and not self.desk_muted(p)
+                   and not (p["kind"] == "vox" and self.levels.hissing(p["channels"][0], -120.0)) for p in self.settings.parts)
+
+    def _hissing(self, part: dict[str, Any]) -> bool:
+        return part["kind"] == "vox" and self.levels.hissing(part["channels"][0])
 
     # ------------------------------------------------------------------ settings only: nothing moves
 
@@ -783,7 +787,8 @@ class AutoMix:
                       "fader": self._db(self._level_key(p, pa)), "muted": self.desk_muted(p),
                       "pan": self.link.state.get(f"line/ch{p['channels'][0]}/pan") if len(p["channels"]) == 1 else None}
                      for p in self.settings.parts]
-            a = analyse([f for _, f in self._history], parts)
+            h = self._history
+            a = analyse([f for _, f in h], parts, (h[-1][0] - h[0][0]) / (len(h) - 1) if len(h) > 1 else 0.1)
             kept = self.settings.preset["kept"]
             a["finds"] = [f for f in a["finds"] if f["moves"] or abs(f["value"] - kept.get(f"{pa}:{f['id']}", 1e9)) >= 1.5]
             self.analysis = a | {"at": time.time(), "pa": pa, "preset": self.settings.active}
@@ -1066,7 +1071,8 @@ class AutoMix:
                 elif muted:
                     status = "muted"
                 elif now is None:
-                    status = "fader down" if secs and level is None else "no signal"
+                    status = ("hiss" if self._hissing(p) else "no signal" if not secs else "fader down" if level is None
+                              else "playing")  # playing, but not enough of the band to compare with
                 else:
                     status = "on target" if abs(now - target) <= ON_TARGET_DB else "low" if now < target else "high"
                 key = self._level_key(p, pa)
@@ -1084,7 +1090,7 @@ class AutoMix:
             mic = s.d["mic"]
             level = self.mic_level()
             taken = {c for x in s.parts + s.extras for c in x.get("channels", [])}
-            spare = [{"channel": c, "name": str(link.state.get(f"line/ch{c}/username") or f"Ch {c}")} for c in range(1, 33)
+            spare = [{"channel": c, "name": str(link.state.get(f"line/ch{c}/username") or f"Ch {c}")} for c in range(1, 25)
                      if c not in taken] if known else []
             plan = self._plan
             if plan and time.monotonic() - plan.made > PLAN_S:

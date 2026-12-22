@@ -1,7 +1,7 @@
 // The Soundcheck screen: big enough to read from the stage with a bass on.
 import { $, act, btn, buttons, el, num, page, put } from './common.js';
 
-const WORD = { skipped: 'Skipped', 'by hand': 'By hand', set: 'Set', moving: 'Moving', 'fader down': 'Fader down', heard: 'Heard', listening: 'Listening', 'not heard': 'Not heard' };
+const WORD = { skipped: 'Skipped', 'by hand': 'By hand', set: 'Set', moving: 'Moving', 'fader down': 'Fader down', hiss: 'Mic off?', heard: 'Heard', listening: 'Listening', 'not heard': 'Not heard' };
 let mode = 'fly', ui = null, last = null;
 
 function build(root) {

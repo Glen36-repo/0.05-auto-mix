@@ -69,6 +69,15 @@ def test_a_solo_is_not_counted_as_too_loud():
     assert "guitars" not in ids(a) and 4 < a["guitars"][0]["solo"] < 6
 
 
+def test_wireless_hiss_is_left_out():
+    rng, frames = random.Random(4), band()
+    for f in frames[300:]:
+        f["stew"] = -19.8 + rng.uniform(-1.6, 2.0)  # his mic is off for the second half
+    a, ref = analyse(frames, parts()), analyse(band(), parts())
+    v, w = a["vocals"][0], ref["vocals"][0]
+    assert v["name"] == "STEW" and abs(v["level"] - w["level"]) < 0.8 and ids(a) == ids(ref)
+
+
 def test_not_enough_playing():
     assert analyse(band(5), parts())["enough"] is False and analyse([], parts())["enough"] is False
 

@@ -53,6 +53,33 @@ def proper(vals: list[float], vocal: bool) -> float:
     return max(PLAYING_DB, percentile(vals, 10) + SPILL_DB if vocal else percentile(vals, 95) - 12.0)
 
 
+HISS_S = 4.0
+HISS_DB = 4.5
+LOUD_HISS_DB = -35.0  # louder than this, it's worth saying the mic may be off. Quieter is just spill
+
+
+def hiss(vals: list[float], per_s: float) -> list[bool]:
+    """Which frames are steady noise, not a voice. `per_s`: frames a second.
+
+    A wireless receiver whose mic is switched off can put out hiss as loud as the singer: STEW's sat at -20 dB on the real
+    desk, never moving more than 4 dB in 8 seconds. Nobody sings that evenly for 4 seconds.
+    """
+    out = [False] * len(vals)
+    n, hop = round(HISS_S * per_s), max(1, round(per_s))
+    if n < 10:
+        return out
+    for i in range(0, len(vals) - n + 1, hop):
+        w = sorted(vals[i:i + n])
+        if w[n // 2] > PLAYING_DB and w[int(n * 0.95)] - w[int(n * 0.05)] < HISS_DB:
+            out[i:i + n] = [True] * n
+    # the hops may stop short of the newest frames
+    if out and len(vals) > n:
+        w = sorted(vals[-n:])
+        if w[n // 2] > PLAYING_DB and w[int(n * 0.95)] - w[int(n * 0.05)] < HISS_DB:
+            out[-n:] = [True] * n
+    return out
+
+
 class Levels:
     def __init__(self, window_s: float = WINDOW_S) -> None:
         self.window_s = window_s
@@ -71,7 +98,7 @@ class Levels:
         with self._lock:
             self._hist.clear()
 
-    def average(self, channels: list[int]) -> tuple[float | None, float]:
+    def average(self, channels: list[int], vocal: bool = False) -> tuple[float | None, float]:
         """(average dBFS after processing, seconds of real playing) for one part's channels together."""
         with self._lock:
             hists = [list(self._hist.get(c, ())) for c in channels]
@@ -81,7 +108,17 @@ class Levels:
         hists = [h[-n:] for h in hists]
         span = hists[0][-1][0] - hists[0][0][0]
         frames = [to_db(sum(power(h[i][1]) for h in hists)) for i in range(n)]
+        if vocal and span > 0:
+            frames = [-120.0 if h else f for f, h in zip(frames, hiss(frames, n / span), strict=True)]
         return loudness(frames), span * sum(f > SILENCE_DB for f in frames) / n
+
+    def hissing(self, channel: int, above: float = LOUD_HISS_DB) -> bool:
+        """Is this mic only putting out steady noise right now, louder than `above`?"""
+        with self._lock:
+            h = list(self._hist.get(channel, ()))
+        h = [x for x in h if h[-1][0] - x[0] <= HISS_S + 0.5]
+        span = h[-1][0] - h[0][0] if h else 0.0
+        return span >= HISS_S and h[-1][1] > above and hiss([db for _, db in h], len(h) / span)[-1]
 
     def playing(self, channels: list[int], last_s: float = 2.0) -> bool:
         with self._lock:

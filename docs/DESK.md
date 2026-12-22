@@ -35,12 +35,18 @@ All written on the real desk, checked with a second connection and put back (22 
 
 - Through app 0.2.1 (23/12/2026): PA toggle both ways, Learn, preset glide, Undo, and letting go of STEW when a second connection pulled it down part way. All passed. A finger on a real fader hasn't been seen yet, but the desk can't tell the difference.
 
+## Meters with a real signal (bass, 23/12/2026)
+- About 16 to 20 frames a second. Rows hold 30 inputs, but only 1 to 24 make sense: 25 copies another channel and reads full scale.
+- BASS played normally: raw average -23.8 dBFS, after processing -23.5, peaks -17.1. Hard hits reach -9.4 raw and the channel's limiter holds them at about -17. One hit fills a single frame, so the meters are fast.
+- **STEW's wireless with the mic off: steady hiss**, -11 dBFS raw, -19.8 after processing, moving less than 4 dB in 8 s. Gone when the mic is on. That is as loud as singing, so `hiss()` in `levels.py` looks for it.
+- Other mics with nobody singing: -64 (Chris), -75 (Jamie).
+
 ## SPARE, before the FOH mic goes in
 Its sends are up in mixes 2 spare, 3 Glen IEM, 5 CAL, 7 C mon and 9 J Mon. Turn them down first; the app won't use the mic until then. Gain was at zero, 48V on. PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes there: in-ears out.
 
 ## Still to test
 1. Pull the network cable during a soundcheck, plug it back in.
 2. 2 hours connected. Many fader writes for 10 minutes.
-3. With signal: are the meters peak or average, and does a muted SPARE still show the mic on its raw meter?
+3. Does a muted SPARE still show the mic on its raw meter?
 4. Is a Main / aux master fader's scale the same as a channel's?
 Then with amps on, quietly: calibration, speaker check, a full soundcheck with the band.

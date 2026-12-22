@@ -119,6 +119,41 @@ def test_spill_is_not_singing():
     assert b.sc.view()["prompt"]["big"] in ("STEW", "CHRIS") and "sing over the band" in b.sc.view()["prompt"]["under"]
 
 
+def hissing(b, n):
+    """A wireless receiver with its mic off, as measured on the real desk: -20 dB, give or take 2."""
+    real = b.level
+    b.off = {n}
+    b.level = lambda m: -19.8 + b.rng.uniform(-1.6, 2.0) if m in b.off else real(m)
+
+
+@pytest.mark.parametrize("mode", ["fly", "steps"])
+def test_wireless_hiss_is_not_singing(mode):
+    b, ref = Band(mode), Band(mode)
+    ref.play(300)
+    hissing(b, "stew")
+    b.play(150)
+    card = next(c for c in b.sc.view()["cards"] if c["id"] == "stew")
+    assert card["state"] == "hiss" and b.fader("stew") == pytest.approx(-3.0) and b.sc.state == "running"
+    assert b.sc.view()["prompt"]["big"] == "STEW" and "switched on" in b.sc.view()["prompt"]["under"]
+    b.off = set()  # he switches it on and sings
+    b.play(60)
+    assert b.sc.part("stew").set_level is not None or b.sc.state == "locked"
+    b.play(60)
+    assert b.sc.state == "locked" and b.fader("stew") == pytest.approx(ref.fader("stew"), abs=1.2)
+
+
+def test_switching_the_mic_off_after_being_set_changes_nothing():
+    b = Band()
+    b.on -= {"chris"}
+    hissing(b, "stew")
+    b.off = set()
+    b.play(60)
+    was = b.fader("stew")
+    b.off = {"stew"}
+    b.play(60)
+    assert b.fader("stew") == pytest.approx(was, abs=0.6) and b.sc.state == "running"
+
+
 def test_singing_without_the_band_does_not_count():
     b = Band()
     b.on = {"stew"}
