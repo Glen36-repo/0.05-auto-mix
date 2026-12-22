@@ -12,7 +12,8 @@ datas = [(str(ROOT / "auto_mix" / "web" / "static"), "auto_mix/web/static")]
 binaries = []
 hiddenimports = collect_submodules("auto_mix")
 for pkg in ("mcp", "webview"):
-    d, b, h = collect_all(pkg)
+    # mcp.cli is a developer tool that needs typer and quits without it
+    d, b, h = collect_all(pkg, filter_submodules=lambda name: not name.startswith("mcp.cli"))
     datas += d
     binaries += b
     hiddenimports += h
