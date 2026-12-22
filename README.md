@@ -24,7 +24,7 @@ Run `0.05-AUTO-MIX-Setup-x.y.z.exe` (on GitHub: Actions > Windows installer > ne
 - Then it locks. Nothing moves by itself during a set.
 
 ### FOH mic
-Plug the measuring mic into a spare desk channel (SPARE is free, with 48V on). Keep it muted in every mix; the app checks. Press **Set up mic**, pick the channel, play music at gig level, and type what a sound level meter next to it reads.
+The measuring mic is on channel 22, REF MIC, with 48V on. Any spare channel from 1 to 24 will do. Keep it muted in every mix; the app checks. Press **Set up mic**, pick the channel, play music at gig level, and type what a sound level meter next to it reads.
 
 ### Speaker check
 Noise out of the left top, right top, sub and bass cab, one at a time, through PC music. Says what is dead, or different from usual. It doesn't change any speaker level.

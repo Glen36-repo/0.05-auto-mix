@@ -41,12 +41,13 @@ All written on the real desk, checked with a second connection and put back (22 
 - **STEW's wireless with the mic off: steady hiss**, -11 dBFS raw, -19.8 after processing, moving less than 4 dB in 8 s. Gone when the mic is on. That is as loud as singing, so `hiss()` in `levels.py` looks for it.
 - Other mics with nobody singing: -64 (Chris), -75 (Jamie).
 
-## SPARE, before the FOH mic goes in
-Its sends are up in mixes 2 spare, 3 Glen IEM, 5 CAL, 7 C mon and 9 J Mon. Turn them down first; the app won't use the mic until then. Gain was at zero, 48V on. PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes there: in-ears out.
+## The FOH mic
+On channel 22, named REF MIC (Glen, 23/12/2026; SPARE was the first idea). 48V on, muted, fader down, gain 0.177. A muted channel still shows the mic on its raw meter: about -64 dBFS in a quiet room. Its send to CAL is up (0.31), and so are its sends to FX A and B (0.41, 0.38).
+
+PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes there: in-ears out.
 
 ## Still to test
 1. Pull the network cable during a soundcheck, plug it back in.
 2. 2 hours connected. Many fader writes for 10 minutes.
-3. Does a muted SPARE still show the mic on its raw meter?
-4. Is a Main / aux master fader's scale the same as a channel's?
+3. Is a Main / aux master fader's scale the same as a channel's?
 Then with amps on, quietly: calibration, speaker check, a full soundcheck with the band.
