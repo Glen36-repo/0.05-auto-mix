@@ -33,7 +33,7 @@ class Band:
         parts = [Part(n, n.upper(), KINDS[n], [CH[n]], {f"line/ch{CH[n]}/volume": faders[n]}) for n in self.names]
         self.sc = Soundcheck(parts, lambda i: self.targets[i], mode, overall)
         self.t, self.rng, self.moves, self.room = 0.0, random.Random(1), [], 134.0
-        self.spill = -42.0
+        self.spill, self.raw, self.slack = -42.0, {}, 0.25
 
     def level_off(self):
         return self.spill + self.rng.uniform(-2, 2)
@@ -61,8 +61,9 @@ class Band:
             spl = None
             if self.sc.overall:
                 spl = self.at_mic(lv)
-            for k, raw in self.sc.frame(self.t, lv, spl):
-                assert abs(fader_db(raw) - fader_db(self.desk[k])) < 0.25, "a jump"
+            for k, raw in self.sc.frame(self.t, lv, spl, self.raw):
+                down = self.sc.state == "stopped" and raw <= self.desk[k]
+                assert down or abs(fader_db(raw) - fader_db(self.desk[k])) < self.slack, "a jump"
                 self.moves.append((self.t, k, raw))
                 self.desk[k] = raw
 
@@ -163,15 +164,31 @@ def test_fader_all_the_way_down_waits_for_a_hand():
     assert b.sc.state == "locked" and abs(b.fader("bass") - -12.0) <= 6.1
 
 
+def test_the_desk_repeating_our_own_moves_is_not_a_hand():
+    b = Band()
+    while len(b.moves) < 30:
+        b.play(0.1)
+    for _, key, raw in [m for m in b.moves if m[0] > b.t - 0.5]:
+        b.sc.fader_moved(key, raw)
+    assert not any(p.by_hand for p in b.sc.parts)
+
+
+def test_putting_a_fader_back_where_it_was_counts_as_a_hand():
+    b = Band()
+    b.on -= {"chris"}
+    b.play(60)
+    key = f"line/ch{CH['gtr']}/volume"
+    assert abs(b.fader("gtr") - FADERS["gtr"]) > 1
+    b.desk[key] = b.start[key]
+    b.sc.fader_moved(key, b.start[key])
+    assert b.sc.part("gtr").by_hand
+
+
 def test_lets_go_of_a_fader_touched_after_it_was_set():
     b = Band()
     b.on -= {"chris"}
     b.play(60)
     key = f"line/ch{CH['stew']}/volume"
-    late = b.moves[-3] if b.moves else None
-    if late:  # the desk repeating one of our own moves back isn't a hand
-        b.sc.fader_moved(late[1], late[2])
-        assert not any(p.by_hand for p in b.sc.parts)
     b.desk[key] = fader_raw(-9.0)
     b.sc.fader_moved(key, fader_raw(-9.0))
     b.on.add("chris")
@@ -192,6 +209,18 @@ def test_stops_by_itself_when_a_mic_takes_off(rise):
     held = dict(b.desk)
     b.play(10)
     assert b.desk == held
+
+
+def test_feedback_is_turned_back_down_even_behind_a_limiter():
+    b = Band(overall=foh())
+    b.levels["stew"] = -27.0  # quiet singer: gets turned up
+    b.on -= {"chris"}
+    b.play(60)
+    assert b.fader("stew") > -2.0
+    b.raw = {CH["stew"]: -0.5}  # the preamp is full, the limiter holds the channel down
+    b.play(2)
+    assert b.sc.state == "stopped" and b.fader("stew") == pytest.approx(-3.0, abs=0.05)
+    assert b.fader("gtr") != pytest.approx(FADERS["gtr"], abs=0.05)  # the others hold
 
 
 def test_a_gap_in_the_meters_is_not_playing_time():

@@ -30,7 +30,7 @@ from .desk.link import DeskLink
 from .desk.scale import OFF_DB, fader_db, fader_raw
 from .levels import Levels, power, to_db
 from .settings import PAS, TARGET_MAX, TARGET_MIN, Settings, SettingsError
-from .soundcheck import DOWN_DB, Overall, Part, Soundcheck
+from .soundcheck import DOWN_DB, ECHO_S, Overall, Part, Soundcheck
 
 log = logging.getLogger(__name__)
 
@@ -576,7 +576,7 @@ class AutoMix:
         if c is None or c.state != "running":
             return
         offset = self.settings.d["mic"]["offset"]
-        writes = c.frame(t, after, raw.get(ch, -120.0) + offset if ch and offset is not None else None)
+        writes = c.frame(t, after, raw.get(ch, -120.0) + offset if ch and offset is not None else None, raw)
         for key, v in writes:
             self.link.write(key, v)
         if c.state != "running":
@@ -1029,7 +1029,8 @@ class AutoMix:
             except queue.Full:
                 pass
         ours = self._gliding.get(key)
-        if ours and min(abs(raw - v) for v in ours) > HAND_RAW:
+        recent = ours[-round(ECHO_S * GLIDE_HZ):] if ours else []
+        if recent and min(abs(raw - v) for v in recent) > HAND_RAW:
             self._let_go.add(key)
 
     def _check(self, sent: dict[str, float]) -> list[str]:

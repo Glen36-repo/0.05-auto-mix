@@ -27,6 +27,9 @@ RATE_DB_S = 1.0
 CLOSE_DB = 0.5  # don't chase less than this
 LOUDER_DB = 2.0  # already set, but now clearly louder: measure again
 HAND_RAW = 0.006
+# The desk repeats our moves back within this time. Later than that, it's a hand. A hand landing exactly where the fader
+# was less than this ago is taken for an echo, so keep it short: at worst the fader moves back under a dB.
+ECHO_S = 0.8
 FULL_DB, FULL_S = -2.0, 0.5  # this close to full scale for this long is feedback or a fault
 JUMP_DB, JUMP_S = 12.0, 1.0  # a singer's mic this far over their loudest singing for this long
 FOH_UP_S, FOH_DOWN_S = 0.5, 2.0  # dB a second for the overall level
@@ -61,7 +64,7 @@ class Part:
     jump_s: float = 0.0
     top: float = -99.0  # loudest second of proper singing
     second: deque[float] = field(default_factory=lambda: deque(maxlen=20))
-    sent: deque[tuple[str, float]] = field(default_factory=lambda: deque(maxlen=80))
+    sent: deque[tuple[float, str, float]] = field(default_factory=lambda: deque(maxlen=80))  # time, key, raw
 
     @property
     def vocal(self) -> bool:
@@ -101,7 +104,7 @@ class Overall:
     rounds: int = 0
     since: float = 0.0
     note: str = ""
-    sent: deque[tuple[str, float]] = field(default_factory=lambda: deque(maxlen=80))
+    sent: deque[tuple[float, str, float]] = field(default_factory=lambda: deque(maxlen=80))  # time, key, raw
 
     @property
     def heard(self) -> float:
@@ -228,11 +231,10 @@ class Soundcheck:
     def stop(self, reason: str = "") -> None:
         self.state, self.reason = "stopped", reason
 
-    @staticmethod
-    def _ours(key: str, raw: float, x: Part | Overall) -> bool:
+    def _ours(self, key: str, raw: float, x: Part | Overall) -> bool:
         """The desk repeats our own moves back, sometimes late."""
         return abs(raw - fader_raw(x.faders[key] + x.offset)) <= HAND_RAW or any(
-            k == key and abs(raw - r) <= HAND_RAW for k, r in x.sent)
+            k == key and self.t - t <= ECHO_S and abs(raw - r) <= HAND_RAW for t, k, r in x.sent)
 
     def fader_moved(self, key: str, raw: float) -> None:
         """A fader moved on the desk. If it wasn't us, let go of it."""
@@ -259,7 +261,9 @@ class Soundcheck:
 
     # ------------------------------------------------------------------ meters in, fader writes out
 
-    def frame(self, t: float, levels: dict[int, float], mic: float | None = None) -> list[tuple[str, float]]:
+    def frame(self, t: float, levels: dict[int, float], mic: float | None = None,
+              raw: dict[int, float] | None = None) -> list[tuple[str, float]]:
+        """levels: after each channel's processing. raw: straight off the preamps, where a limiter can't hide feedback."""
         if self.state != "running":
             return []
         if self.start is None:
@@ -276,8 +280,9 @@ class Soundcheck:
             p.frames.append((t, self.dt, p.second[-1], band_on))
             while p.frames[0][0] < t - KEEP_S:
                 p.frames.popleft()
-        if self._runaway():
-            return []
+        wild = self._runaway(raw or {})
+        if wild:
+            return self._take_back(wild)
         if mic is not None and self.overall:
             self._hear_mic(self.overall, mic, band_on)
         if t - self._thought >= 0.5:
@@ -290,15 +295,28 @@ class Soundcheck:
         n = len(self.band)
         return n == 0 or sum(self.t - p.last_loud <= 1.5 for p in self.band) >= math.ceil(n / 2)
 
-    def _runaway(self) -> bool:
+    def _runaway(self, raw: dict[int, float]) -> Part | None:
         for p in self.active:
-            p.full_s = p.full_s + self.dt if p.second[-1] >= FULL_DB else 0.0
+            loudest = max([p.second[-1]] + [raw.get(c, -120.0) for c in p.channels])
+            p.full_s = p.full_s + self.dt if loudest >= FULL_DB else 0.0
             sec = to_db(sum(power(x) for x in p.second) / len(p.second))
             p.jump_s = p.jump_s + self.dt if p.vocal and p.set_level is not None and sec > p.top + JUMP_DB else 0.0
             if p.full_s >= FULL_S or p.jump_s >= JUMP_S:
-                self.stop(f"{p.name} suddenly got very loud. Feedback? Every fader stays where it is.")
-                return True
-        return False
+                self.stop(f"{p.name} suddenly got very loud. Feedback? Whatever was turned up on it is back down.")
+                return p
+        return None
+
+    def _take_back(self, p: Part) -> list[tuple[str, float]]:
+        """Holding the faders would keep feedback going, so undo what we turned up: that part, and the overall level."""
+        out = []
+        for x in (p, self.overall):
+            if x is not None and x.offset > 0:
+                x.offset = 0.0
+                for k, start in x.faders.items():
+                    out.append((k, fader_raw(start)))
+                    x.sent.append((self.t, *out[-1]))
+        p.goal = p.offset
+        return out
 
     def _measure(self, p: Part, need: float) -> None:
         with_band = p.vocal
@@ -468,14 +486,14 @@ class Soundcheck:
                 p.offset = p.goal
             for k, start in p.faders.items():
                 out.append((k, fader_raw(start + p.offset)))
-                p.sent.append(out[-1])
+                p.sent.append((self.t, *out[-1]))
         o = self.overall
         if o and o.phase == "move":
             gap = o.want - o.offset
             o.offset += math.copysign(min((FOH_UP_S if gap > 0 else FOH_DOWN_S) * dt, abs(gap)), gap)
             for k, start in o.faders.items():
                 out.append((k, fader_raw(start + o.offset)))
-                o.sent.append(out[-1])
+                o.sent.append((self.t, *out[-1]))
             if abs(o.want - o.offset) < 0.01:
                 o.phase, o.since = "settle", self.t
         return out

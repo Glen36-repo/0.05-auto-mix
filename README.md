@@ -19,7 +19,7 @@ Run `0.05-AUTO-MIX-Setup-x.y.z.exe` (Releases, or Actions > Windows installer). 
 - **On the fly**: muck around for a few minutes. Each part is set once it has been heard properly for 20 seconds. Singing only counts over the band. Tap a card to skip it or hear it again.
 - **Step by step**: calls people up one at a time. Tap a step to jump to it.
 - Faders go 6 dB either way at most, slowly, loud ones down first. Touch a fader on the desk and it lets go of that one.
-- It stops by itself if a mic suddenly takes off.
+- It stops by itself if a mic suddenly takes off, and takes back whatever it had turned up on it.
 - With the FOH mic set up, one loud chorus at the end sets the overall level, never over the ceiling. On our PA, Main, sub and cab move together.
 - Then it locks. Nothing moves by itself during a set.
 
