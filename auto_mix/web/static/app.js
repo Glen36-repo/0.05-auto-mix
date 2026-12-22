@@ -11,19 +11,40 @@ const clock = (s) => new Date(s * 1000).toLocaleTimeString('en-AU', { hour: 'num
 let S = null, dragging = null, asked = null, error = '', errorAt = 0, view = 'mix';
 onDraw((d, problem) => { if (problem === undefined) { error = ''; draw(d); } else { error = problem; errorAt = Date.now(); if (S) draw(S); } });
 
+// A live meter: -60 to 0 dBFS. Jumps up at once, falls 30 dB a second, and holds the peak for a second.
+function makeMeter() {
+  const box = el('div', 'meter'), bar = el('i'), hold = el('em'); box.append(bar, hold);
+  return { box, bar, hold, want: -90, now: -90, peak: -90, at: 0, full: 0 };
+}
+let live = null, last = 0;
+function meterFrame(t) {
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  const all = strips && outs ? [...strips.ids.map((id, i) => [strips.list[i].meter, live?.parts[id]]), ...S.foh.low.map((m, i) => [outs[i].meter, live?.low[m.id]]), [outs.at(-1).meter, live?.main]] : [];
+  for (const [m, v] of all) {
+    m.want = v ?? -90; m.now = Math.max(m.want, m.now - 30 * dt, -90);
+    if (m.now >= m.peak) { m.peak = m.now; m.at = t; } else if (t - m.at > 1000) m.peak = Math.max(m.now, m.peak - 30 * dt);
+    if (m.want >= -1) m.full = t;
+    const p = (x) => Math.max(0, Math.min(100, (x + 60) / 60 * 100));
+    m.bar.style.clipPath = `inset(${100 - p(m.now)}% 0 0 0)`;
+    m.hold.style.bottom = `calc(${p(m.peak)}% - 2px)`; m.hold.hidden = m.peak <= -60; m.hold.className = m.peak > -6 ? 'hot' : '';
+    m.box.classList.toggle('full', m.full > 0 && t - m.full < 1500);
+  }
+  requestAnimationFrame(meterFrame);
+}
+
 function makeStrip(p) {
   const s = el('article', 'strip ' + p.kind);
   s.append(el('h3', '', p.name), el('div', 'big'), el('small', '', 'target'));
   const f = el('div', 'fader');
   for (const v of [5, 0, -5, -10, -15, -20]) { const t = el('div', v ? 'tick' : 'tick zero'); t.style.bottom = pos(v); t.append(el('span', '', num(v).replace('.0', ''))); f.append(t); }
-  const m = el('div', 'meter'); m.append(el('i'));
+  const m = makeMeter(), mark = el('div', 'nowmark');
   const i = el('input'); Object.assign(i, { type: 'range', min: LO, max: HI, step: 0.5 });
   i.setAttribute('aria-label', p.name + ' target in dB against the whole band');
   i.oninput = () => { dragging = p.id; show(+i.value); };
   i.onchange = () => { dragging = null; act('target', { id: p.id, db: +i.value }); };
   const cap = el('div', 'cap');
   const show = (v) => { put($('.big', s), num(v)); cap.style.bottom = `calc(${pos(v)} - 14px)`; };
-  f.append(el('div', 'slot'), m, i, cap);
+  f.append(el('div', 'slot'), mark, m.box, i, cap); s.meter = m;
   const now = el('div', 'row'), dk = el('div', 'row');
   now.append(el('span', '', 'Now'), el('b')); dk.append(el('span'), el('b'));
   const mute = el('button', 'mute', 'MUTE'); mute.type = 'button'; mute.onclick = () => act('mute', { id: p.id });
@@ -32,7 +53,7 @@ function makeStrip(p) {
   s.update = (q) => {
     if (dragging !== q.id) { i.value = q.target; show(q.target); }
     const off = q.now !== null && q.status !== 'on target';
-    const bar = $('i', m); bar.style.height = q.now === null ? '0' : pos(q.now); bar.className = off ? 'bad' : '';
+    mark.hidden = q.now === null; if (q.now !== null) mark.style.bottom = pos(q.now); mark.classList.toggle('bad', off);
     put($('b', now), q.now === null ? '\u2013' : num(q.now));
     put($('span', dk), q.desk_is === 'sub send' ? 'Sub' : 'Desk'); put($('b', dk), desk(q.desk_db));
     const diff = q.now === null ? 0 : Math.abs(q.now - q.target).toFixed(1);
@@ -47,7 +68,8 @@ function makeStrip(p) {
 
 function makeOut(name, main) {
   const o = el('div', main ? 'out main' : 'out'), f = el('div', 'fader');
-  f.append(el('div', 'slot'), el('div', 'cap'));
+  const m = makeMeter(); o.meter = m;
+  f.append(el('div', 'slot'), m.box, el('div', 'cap'));
   o.append(el('b'), el('small'), f, el('strong', '', name));
   o.update = (db, muted) => {
     put($('b', o), db === null ? '\u2013' : muted ? 'Off' : desk(db)); put($('small', o), muted ? 'muted' : 'dB on desk');
@@ -72,7 +94,7 @@ function draw(d) {
     : d.preset.tonight_at ? 'Soundchecked ' + clock(d.preset.tonight_at)
     : d.preset.learned_at ? 'Learned ' + when(d.preset.learned_at) + '. Not soundchecked tonight' : 'Not learned or soundchecked for ' + d.pa.names[d.pa.in_use]);
   const key = d.parts.map((p) => p.id + p.name + p.kind).join();
-  if (!strips || strips.key !== key) { strips = { key, list: d.parts.map(makeStrip) }; $('#strips').replaceChildren(...strips.list); }
+  if (!strips || strips.key !== key) { strips = { key, ids: d.parts.map((p) => p.id), list: d.parts.map(makeStrip) }; $('#strips').replaceChildren(...strips.list); }
   d.parts.forEach((p, i) => strips.list[i].update(p));
   if (!outs) { outs = [...d.foh.low.map((m) => makeOut(m.name, false)), makeOut('MAIN', true)]; $('#fohs').replaceChildren(...outs); }
   d.foh.low.forEach((m, i) => outs[i].update(m.db, m.muted)); outs.at(-1).update(d.foh.main_db, d.foh.main_muted);
@@ -147,6 +169,10 @@ $('#saveas').onclick = () => { $('#newname').value = ''; $('#name').returnValue 
 $('#name').addEventListener('close', () => { if ($('#name').returnValue === 'yes') act('save_as', { name: $('#newname').value }); });
 $('#newname').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#name').close('yes'); } };
 
+requestAnimationFrame(meterFrame);
+const ms = new EventSource('/api/meters');
+ms.onmessage = (e) => { live = JSON.parse(e.data); };
+ms.onerror = () => { live = null; };
 const es = new EventSource('/api/events');
 es.onmessage = (e) => draw(JSON.parse(e.data));
 show('mix');

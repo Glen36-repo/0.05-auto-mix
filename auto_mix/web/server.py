@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ STATIC = Path(__file__).parent / "static"
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 HEADER = "X-Auto-Mix"  # a page on another site can't send this, so it can't press our buttons
 UPDATE_S = 0.2
+METERS_S = 0.06
 
 
 def actions(app: AutoMix) -> dict[str, Any]:
@@ -81,13 +83,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/log":
             return self._json(200, [{"at": t, "text": x} for t, x in self.app.events])
         if path == "/api/events":
-            return self._stream()
+            return self._stream(self.app.snapshot, UPDATE_S)
+        if path == "/api/meters":
+            return self._stream(self.app.meters, METERS_S)
         file = (STATIC / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
         if not file.is_relative_to(STATIC.resolve()) or not file.is_file():
             return self._send(404, b"Not found", "text/plain")
         self._send(200, file.read_bytes(), TYPES.get(file.suffix, "application/octet-stream"))
 
-    def _stream(self) -> None:
+    def _stream(self, what: Callable[[], Any], every_s: float) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -96,9 +100,9 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         try:
             while True:
-                self.wfile.write(b"data: " + json.dumps(self.app.snapshot()).encode() + b"\n\n")
+                self.wfile.write(b"data: " + json.dumps(what()).encode() + b"\n\n")
                 self.wfile.flush()
-                time.sleep(UPDATE_S)
+                time.sleep(every_s)
         except OSError:
             pass
 

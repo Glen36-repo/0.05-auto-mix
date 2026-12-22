@@ -82,6 +82,7 @@ def run_app(a: argparse.Namespace) -> int:
         logging.error("can't use port %s: %s", a.port, e)
         return 1
     app.start()
+    stay_awake()
     logging.info("%s %s at %s", title, __version__, url)
     try:
         if not a.no_window:
@@ -95,6 +96,16 @@ def run_app(a: argparse.Namespace) -> int:
         app.stop_app()
         if sim:
             sim.stop()
+
+
+def stay_awake() -> None:
+    """Keep Windows from sleeping while the app is open: asleep, the PC drops the desk. Ends with the app."""
+    if sys.platform == "win32":
+        import ctypes
+
+        continuous, system, display = 0x80000000, 0x1, 0x2
+        if not ctypes.windll.kernel32.SetThreadExecutionState(continuous | system | display):
+            logging.warning("couldn't ask Windows to stay awake")
 
 
 def _already_open(url: str) -> bool:

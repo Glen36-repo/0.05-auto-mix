@@ -27,7 +27,7 @@ from typing import Any
 from . import speakers
 from .analyse import analyse
 from .desk.link import DeskLink
-from .desk.scale import OFF_DB, fader_db, fader_raw
+from .desk.scale import OFF_DB, fader_db, fader_raw, meter_db
 from .levels import Levels, power, to_db
 from .settings import PAS, TARGET_MAX, TARGET_MIN, Settings, SettingsError
 from .soundcheck import DOWN_DB, Echoes, Overall, Part, Soundcheck
@@ -103,6 +103,7 @@ class AutoMix:
         self._history: deque[tuple[float, dict[str, float]]] = deque()
         self._mic: deque[tuple[float, float]] = deque(maxlen=200)  # time, raw input dB
         self._n = 0
+        self._live: deque[tuple[float, dict[int, float], dict[tuple[int, int], tuple[int, ...]]]] = deque(maxlen=8)
         self._down = threading.Event()
 
     def start(self) -> None:
@@ -539,6 +540,7 @@ class AutoMix:
     def _meters(self, t: float, after: dict[int, float], raw: dict[int, float]) -> None:
         """From the link's thread, 20 times a second. Hands over and gets out of the way."""
         self.levels.add(t, after)
+        self._live.append((t, after, self.link.meter_level))
         try:
             self._frames.put_nowait(("levels", t, after, raw))
         except queue.Full:
@@ -584,6 +586,28 @@ class AutoMix:
             self.link.write(key, v)
         if c.state != "running":
             self._check_over()
+
+    def meters(self) -> dict[str, Any]:
+        """Live levels for the screen, dBFS: the loudest of the last moment, so no hit is missed between updates.
+
+        Parts: after the channel's processing, before its fader. Main, sub and bass cab: what goes out, after the fader.
+        """
+        now = time.monotonic()
+        recent = [f for f in list(self._live) if now - f[0] < 0.15] or [f for f in list(self._live)[-1:] if now - f[0] < 0.5]
+
+        def top(vals: list[float]) -> float | None:
+            return round(max(vals), 1) if vals else None
+
+        def bus(row: tuple[int, int], index: slice) -> list[float]:
+            return [meter_db(v) for _, _, rows in recent for v in rows.get(row, ())[index]]
+
+        low: dict[str, float | None] = {}
+        for m in self.settings.low_mixes:
+            level = top(bus((4, 5), slice(m["mix"] - 1, m["mix"])))
+            muted = self.link.get(f"aux/ch{m['mix']}/mute") > 0.5
+            low[m["id"]] = None if level is None or muted else round(level + self._db(f"aux/ch{m['mix']}/volume"), 1)
+        parts = {p["id"]: top([a.get(c, -120.0) for _, a, _ in recent for c in p["channels"]]) for p in self.settings.parts}
+        return {"parts": parts, "main": top(bus((7, 0), slice(None))), "low": low}
 
     # ------------------------------------------------------------------ the FOH mic
 

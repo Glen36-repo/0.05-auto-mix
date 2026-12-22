@@ -52,6 +52,25 @@ def test_claude_reads_but_has_no_way_to_change_anything(url, desk):
     assert desk.writes == []
 
 
+def test_live_meters(app, url, desk):
+    wait(lambda: app.link.meters_at > 0)
+    m = app.meters()
+    assert m["parts"]["jamie_gtr"] == pytest.approx(-16, abs=3) and m["parts"]["acoustic"] < -90
+    # Main shows what goes out, so it follows the Main fader
+    desk.move("main/ch1/volume", 0.6)
+    before = m["main"]
+    wait(lambda: (app.meters()["main"] or -99) > before + 5)
+    # muted sub: nothing goes out
+    assert m["low"]["sub"] is None
+    desk.move("aux/ch11/mute", 0.0)
+    wait(lambda: app.meters()["low"]["sub"] is not None)
+    assert -45 < app.meters()["low"]["sub"] < -10
+    with urllib.request.urlopen(url + "/api/meters", timeout=3) as r:
+        assert "parts" in json.loads(r.readline().removeprefix(b"data: "))
+    desk.silent = True
+    wait(lambda: app.meters()["main"] is None)
+
+
 def test_the_screen(app, url, desk):
     sync = pytest.importorskip("playwright.sync_api")
     with sync.sync_playwright() as pw:
@@ -66,6 +85,10 @@ def test_the_screen(app, url, desk):
         sync.expect(page.locator("#link")).to_have_text("24R live")
         assert page.locator(".strip").count() == 9
         sync.expect(page.get_by_role("button", name="House FOH")).to_have_attribute("aria-pressed", "true")
+        page.wait_for_function("document.querySelector('.strip.gtr .meter em').style.bottom.includes('%')")
+        bars = page.locator(".strip .meter i")
+        gtr, aco = (bars.nth(n).evaluate("e => parseFloat(e.style.clipPath.slice(6))") for n in (3, 7))
+        assert gtr < 40 and aco == 100  # guitar showing, acoustic silent
         # view only: the toggle explains itself and nothing moves
         page.get_by_role("button", name="0.05 FOH").click()
         sync.expect(page.locator("#msg")).to_contain_text("Turn Control on")

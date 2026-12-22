@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3 (23/12/2026)
+- Live meters on every strip, and on MAIN, SUB and BASS CAB. The small arrow shows where the part sits in the mix, which the bar used to show.
+- The PC stays awake while the app is open. Asleep, it drops the desk.
+
 ## 0.2.2 (23/12/2026)
 - A wireless mic that's switched off can put out hiss as loud as the singer (STEW's does). The app now knows it isn't singing: the soundcheck, Learn, Analyse and the levels all ignore it, and the screen asks if the mic is on.
 - One instrument playing on its own shows PLAYING, not NO SIGNAL.

@@ -54,6 +54,10 @@ def start_values() -> dict[str, Any]:
     return s
 
 
+def _sum(dbs: list[float]) -> float:
+    return 10 * math.log10(sum(10 ** (x / 10) for x in dbs) + 1e-12)
+
+
 def _ub(v: Any) -> bytes:
     def text(t: str) -> bytes:
         b = t.encode()
@@ -260,6 +264,13 @@ class FakeDesk:
             raw = after | {MIC: self.room(after)}
             rows = {(0, stage): [min(65535, round(65535 * 10 ** (lv[c] / 20))) for c in range(1, 33)]
                     for stage, lv in ((0, raw), (5, after))}
+            v = self.values
+            main = [db + fader_db(v[f"line/ch{c}/volume"]) for c, db in after.items()
+                    if db > -90 and v[f"line/ch{c}/lr"] > 0.5 and v[f"line/ch{c}/mute"] < 0.5]
+            sums = {(7, 0): [fader_db(v["main/ch1/volume"]) + _sum(main)] * 2, (4, 5): [_sum(
+                [db + fader_db(v[f"line/ch{c}/aux{a}"]) for c, db in after.items()
+                 if db > -90 and v[f"line/ch{c}/aux{a}"] > 0.01 and v[f"line/ch{c}/assign_aux{a}"] > 0.5]) for a in range(1, 13)]}
+            rows |= {k: [min(65535, round(65535 * 10 ** (x / 20))) for x in xs] for k, xs in sums.items()}
             pkt = p.packet(b"MS", self._block(b"levl", rows))
             for addr in list(self._clients.values()):
                 if addr:

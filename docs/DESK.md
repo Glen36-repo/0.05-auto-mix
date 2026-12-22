@@ -31,6 +31,7 @@ All written on the real desk, checked with a second connection and put back (22 
 - It repeats every change back to everyone, us included, exactly and in order. Usually 40 to 300 ms later. Once, in 80 seconds of moving, nothing came for 2.7 s and then all of it did.
 - Faders come back as one block holding every fader, so a block can still show another fader's old position.
 - 8 faders at 10 moves a second each, for 4 s at a time: no trouble, no dropped connection.
+- **PC asleep = link lost** (23/12, 9:10): the PC went into standby and the desk closed the connection. The app was back 6 s after it woke. The PC was on Wi-Fi all day; use a cable at gigs.
 - The app found it by itself at 192.168.1.232 and followed it through all of this with no drops.
 
 - Through app 0.2.1 (23/12/2026): PA toggle both ways, Learn, preset glide, Undo, and letting go of STEW when a second connection pulled it down part way. All passed. A finger on a real fader hasn't been seen yet, but the desk can't tell the difference.
@@ -39,6 +40,7 @@ All written on the real desk, checked with a second connection and put back (22 
 - About 16 to 20 frames a second. Rows hold 30 inputs, but only 1 to 24 make sense: 25 copies another channel and reads full scale.
 - BASS played normally: raw average -23.8 dBFS, after processing -23.5, peaks -17.1. Hard hits reach -9.4 raw and the channel's limiter holds them at about -17. One hit fills a single frame, so the meters are fast.
 - **STEW's wireless with the mic off: steady hiss**, -11 dBFS raw, -19.8 after processing, moving less than 4 dB in 8 s. Gone when the mic is on. That is as loud as singing, so `hiss()` in `levels.py` looks for it.
+- Main's meter row (7, stage 0) is after the Main fader; stages 2 to 5 are before it. Aux rows (4, stages 2 to 5) hold 12 mixes, before their masters. The app takes entry 11 as the sub and 12 as the cab: **not checked with sound yet**.
 - Other mics with nobody singing: -64 (Chris), -75 (Jamie).
 
 ## The FOH mic

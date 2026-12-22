@@ -13,7 +13,8 @@ Run `0.05-AUTO-MIX-Setup-x.y.z.exe` (on GitHub: Actions > Windows installer > ne
 - **Presets** hold targets, mutes, FOH level and ceiling. Picking one with Control on shows what will change and asks first. If it was soundchecked tonight, it brings that whole mix back, Main included. Otherwise it brings back the mix you learned and leaves Main alone.
 - **MUTE** is saved in the preset. A muted part also comes out of the sub and bass cab. Monitors aren't touched.
 - **Learn** saves the mix as it is now: faders, mutes, and a target for each part heard for 10 seconds.
-- **0** on the strips is the whole band without vocals.
+- **0** on the strips is the whole band without vocals. The arrow beside each fader is where the part sits now, averaged over 15 seconds.
+- The bar on each strip is its live level, before the fader. On MAIN, SUB and BASS CAB it's what goes out, after the fader.
 
 ### Soundcheck
 - **On the fly**: muck around for a few minutes. Each part is set once it has been heard properly for 20 seconds. Singing only counts over the band. Tap a card to skip it or hear it again.
