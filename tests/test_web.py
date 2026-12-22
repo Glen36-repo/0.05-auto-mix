@@ -47,7 +47,7 @@ def test_claude_reads_but_has_no_way_to_change_anything(url, desk):
 
     server = build(int(url.rsplit(":", 1)[1]))
     names = {t.name for t in asyncio.run(server.list_tools())}
-    assert names == {"get_status", "get_mix", "list_presets", "get_log"}
+    assert names == {"get_status", "get_mix", "list_presets", "get_log", "get_soundcheck", "get_analysis"}
     assert "STEW" in str(asyncio.run(server.call_tool("get_mix", {})))
     assert desk.writes == []
 
@@ -84,6 +84,30 @@ def test_the_screen(app, url, desk):
         page.get_by_label("Name").fill("Pub")
         page.keyboard.press("Enter")
         sync.expect(page.get_by_role("button", name="Pub")).to_have_attribute("aria-pressed", "true")
+        # soundcheck: start, change to step by step and back, stop
+        page.get_by_role("button", name="AUTO", exact=True).click()
+        page.get_by_role("button", name="START").click()
+        page.get_by_role("button", name="Start", exact=True).click()
+        sync.expect(page.locator("#badge")).to_have_text("AUTO RUNNING")
+        page.get_by_role("button", name="Step by step").click()
+        sync.expect(page.locator(".steps")).to_contain_text("Band balance")
+        page.get_by_role("button", name="Skip", exact=True).click()
+        page.get_by_role("button", name="On the fly").click()
+        page.get_by_role("button", name="ACOUSTIC, Not heard").click()
+        wait(lambda: app.check.part("acoustic").skipped)
+        page.locator(".bigstop").click()
+        sync.expect(page.locator("#soundcheck h1")).to_have_text("STOPPED")
+        page.get_by_role("button", name="Set up mic").click()
+        page.get_by_label("Desk channel").select_option("4")
+        wait(lambda: app._mic_raw(5.0) is not None)
+        page.get_by_label("Sound level meter reading").fill("95")
+        page.get_by_role("button", name="Calibrate", exact=True).click()
+        wait(lambda: app.mic_problem() == "")
+        page.locator("#micdlg").get_by_role("button", name="Close").click()
+        page.get_by_role("button", name="Analyse", exact=True).click()
+        page.locator("#analyse").get_by_role("button", name="Analyse").click()
+        wait(lambda: app.analysis is not None)
+        page.get_by_role("button", name="Mix", exact=True).click()
         page.locator("#stop").click()
         sync.expect(page.locator("#control")).to_have_text("View only")
         assert errors == []

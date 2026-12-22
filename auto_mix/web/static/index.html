@@ -11,36 +11,53 @@
   <div class="logo"><b>0.05</b><span>AUTO MIX</span></div>
   <div class="toggle" role="group" aria-label="Which PA" id="pa"></div>
   <nav aria-label="Screens">
-    <span class="tab on" aria-current="page">Mix</span>
-    <span class="tab" title="Coming in stage 2">Soundcheck</span>
-    <span class="tab" title="Coming in stage 2">Analyse</span>
+    <button class="tab" type="button" data-view="mix">Mix</button>
+    <button class="tab" type="button" data-view="soundcheck">Soundcheck</button>
+    <button class="tab" type="button" data-view="analyse">Analyse</button>
   </nav>
   <span class="grow"></span>
+  <span id="badge" class="badge" hidden></span>
   <span id="link" role="status"></span>
   <button id="control" type="button"></button>
 </header>
 <div id="lost" role="alert" hidden></div>
 <div class="presets"><span>Preset</span><div id="presets" role="group" aria-label="Presets"></div>
   <button id="saveas" type="button" class="dashed">Save as new</button><span class="grow"></span><span id="note"></span></div>
-<main>
+<main id="mix">
   <section id="strips" aria-label="Target faders, 0 is the whole band without vocals"></section>
   <section class="foh" aria-label="Front of house">
     <div class="row"><h2>Front of house</h2><small id="paname"></small></div>
     <div id="fohs"></div>
     <div id="extras" role="group" aria-label="Effects and music mutes"></div>
     <div class="row"><span>Bass goes to</span><b id="bassto"></b></div>
-    <div class="row"><span>Measured at mic</span><b>Stage 3</b></div>
+    <div class="row"><span>FOH target</span><button id="level" type="button" class="small"></button></div>
+    <div class="row"><span>Measured at mic</span><button id="micnow" type="button" class="small"></button></div>
   </section>
 </main>
+<main id="soundcheck" hidden></main>
+<main id="analyse" hidden></main>
 <footer>
-  <button class="auto" type="button" disabled title="Coming in stage 2">AUTO</button>
+  <button class="auto" id="auto" type="button">AUTO</button>
   <button id="learn" type="button">Learn</button>
+  <button id="toanalyse" type="button">Analyse</button>
   <button id="undo" type="button">Undo</button>
   <span id="msg" role="status" aria-live="polite"></span>
   <button id="stop" type="button">STOP</button>
 </footer>
 <dialog id="ask"><h2></h2><ul class="lines"></ul><ul class="warns"></ul>
   <div class="row"><button type="button" id="no">Cancel</button><button type="button" id="yes" class="go">Do it</button></div></dialog>
+<dialog id="leveldlg"><form><h2></h2><p>What the FOH mic should read when the band is going, and the most the soundcheck may ever turn it up to.</p>
+  <label>FOH level, dB <input id="lv" type="number" min="60" max="110" step="1" required></label>
+  <label>Never louder than, dB <input id="ce" type="number" min="60" max="110" step="1" required></label>
+  <div class="row"><button type="button" data-close>Cancel</button><button class="go">Save</button></div></form></dialog>
+<dialog id="micdlg"><h2>FOH mic</h2>
+  <p>Plug the Sonarworks mic into a spare input on the desk, turn on its 48V, set the gain, and keep it muted in every mix.</p>
+  <label>Desk channel <select id="micch"></select></label>
+  <p id="miclive" class="live"></p><p id="micbad" class="warn"></p>
+  <form id="cal"><h3>Calibrate</h3>
+    <p>Play music at about gig level. Hold a sound level meter next to the mic (dBA, slow), and type what it reads.</p>
+    <div class="row"><input id="reading" type="number" min="60" max="115" step="0.5" aria-label="Sound level meter reading, dB" required><button class="go">Calibrate</button></div></form>
+  <div class="row"><button type="button" data-close>Close</button></div></dialog>
 <dialog id="name"><form method="dialog"><h2>Save as new preset</h2><p>Copies the targets, mutes and learned mix.</p>
   <label>Name <input id="newname" maxlength="30" autocomplete="off"></label>
   <div class="row"><button value="no" formnovalidate>Cancel</button><button value="yes" class="go">Save</button></div></form></dialog>

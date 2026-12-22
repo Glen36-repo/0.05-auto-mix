@@ -3,14 +3,15 @@
 Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Scope: `docs/SCOPE.md`. Desk facts: `docs/DESK.md`.
 
 ## Rules that must not be loosened
-- Never write preamp gain, 48V, monitor mixes (every aux except 11 and 12) or Main. `FORBIDDEN` in `desk/link.py` is the backstop; `AutoMix.allowed` is the short list. A new kind of write needs Glen's OK, a pretend-desk test, then a test on the real desk with amps off.
-- Starts View only. PA and preset changes are shown and confirmed first. STOP always works.
+- Never write preamp gain, 48V, monitor mixes (every aux except 11 and 12), EQ, compression, pan or any mute on Main. `FORBIDDEN` in `desk/link.py` is the backstop; `AutoMix.allowed` is the short list. A new kind of write needs Glen's OK, a pretend-desk test, then a test on the real desk with amps off.
+- Starts View only. PA, preset, soundcheck and speaker check are shown and confirmed first. STOP always works.
+- Faders move by themselves only while a soundcheck runs: 6 dB either way at most. After it locks, nothing does. No live vocal riding.
 - Quieter things first, faders next, louder things last.
 - Never store or log the desk's access code (`permissions/`).
 - MCP is read-only until Glen says otherwise.
 
 ## Layout
-`desk/protocol.py` packets, `desk/link.py` live connection, `desk/scale.py` measured fader scale, `desk/sim.py` pretend 24R, `levels.py` loudness average, `settings.py` band and presets, `core.py` everything the app does, `web/` screen, `mcp_server.py` Claude.
+`desk/protocol.py` packets, `desk/link.py` live connection, `desk/scale.py` measured fader scale, `desk/sim.py` pretend 24R, `levels.py` loudness average, `settings.py` band and presets, `soundcheck.py` the automatic soundcheck (no network, no clock: test it with made-up bands), `analyse.py`, `speakers.py`, `core.py` joins it all to the desk, `web/` screen, `mcp_server.py` Claude, `installer/` Windows setup file (`try.ps1` installs and uses it on GitHub's Windows machine).
 
 ## Checks
 `ruff check auto_mix tests && mypy auto_mix && python -m pytest -q`. The app needs only the standard library; keep it that way. No build step for the screen.
@@ -18,5 +19,8 @@ Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Sc
 ## Traps
 - A desk mute in Main doesn't mute the sub or bass cab, so a mute also writes `assign_aux11/12` (1 = on, 0 = muted, opposite way round to `mute`).
 - Sub and bass cab are Pre1 for now: the channel fader does nothing in them. `_level_key` handles both.
+- The 0 line is the band's loudness divided by the same parts' targets, so it's right whoever has been heard. Don't use a plain sum: faders would chase it.
+- Part levels are measured before the fader, so moving a fader never changes the measurement.
+- BASS on our PA is set by its sends to 11 and 12 while those are Pre1, by its channel fader once they are Post.
 - The desk's address changes. Find it by broadcast.
 - The desk repeats our own fader moves back; `_fader_moved` tells those from a hand on the fader.

@@ -2,27 +2,40 @@
 
 Sets the band's FOH mix on a PreSonus StudioLive 24R at soundcheck, to targets learned from a mix we like. Then it leaves it alone.
 
-**Stage 1 (this version):** live Mix screen, 0.05 FOH / House FOH toggle, presets with mutes, Learn, Undo, STOP, and a read-only connection for Claude. AUTO, Soundcheck and Analyse come in stage 2.
+**Tried on a pretend desk only so far. Before a gig: test it on the real 24R with the amps off.**
 
-## Start it
-Needs Python 3.12 on the PC. Nothing else to install.
-- **Try it (pretend desk).bat**: no mixer needed.
-- **Start AUTO MIX.bat**: finds the 24R on the network by itself. If Windows Firewall asks, allow it on private networks, or the meters won't arrive.
-
-It opens in the browser. For its own window: `py -3.12 -m pip install pywebview`.
+## Install
+Run `0.05-AUTO-MIX-Setup-x.y.z.exe` (Releases, or Actions > Windows installer). It isn't signed, so Windows may warn: More info > Run anyway. Leave the firewall box ticked, or the desk's meters won't arrive. "0.05 AUTO MIX (pretend desk)" in the Start menu needs no mixer.
 
 ## Using it
-- It starts **View only**. The desk can't be changed until you press **View only** and it turns into **Control ON**. STOP turns it off again.
+- It starts **View only**. The desk can't be changed until you press that button and it turns into **Control ON**. STOP turns it off again.
 - **PA toggle**: 0.05 FOH takes BASS out of Main and turns the sub and bass cab on. House FOH does the opposite.
-- **Presets**: with Control on, picking one shows what will change and asks first. It sets the mutes, and glides the faders to the mix you learned.
-- **MUTE** is saved in the preset. A muted part is also taken out of the sub and bass cab. Monitors aren't touched.
-- **Learn** saves the mix as it is now into the preset and PA showing: faders, mutes, and a target for each part heard for 10 seconds.
-- **0** on the strips is the whole band without vocals, averaged over 15 seconds.
+- **Presets** hold targets, mutes, FOH level and ceiling. Picking one with Control on shows what will change and asks first. If it was soundchecked tonight, it brings that whole mix back, Main included. Otherwise it brings back the mix you learned and leaves Main alone.
+- **MUTE** is saved in the preset. A muted part also comes out of the sub and bass cab. Monitors aren't touched.
+- **Learn** saves the mix as it is now: faders, mutes, and a target for each part heard for 10 seconds.
+- **0** on the strips is the whole band without vocals.
+
+### Soundcheck
+- **On the fly**: muck around for a few minutes. Each part is set once it has been heard properly for 20 seconds. Singing only counts over the band. Tap a card to skip it or hear it again.
+- **Step by step**: calls people up one at a time. Tap a step to jump to it.
+- Faders go 6 dB either way at most, slowly, loud ones down first. Touch a fader on the desk and it lets go of that one.
+- It stops by itself if a mic suddenly takes off.
+- With the FOH mic set up, one loud chorus at the end sets the overall level, never over the ceiling. On our PA, Main, sub and cab move together.
+- Then it locks. Nothing moves by itself during a set.
+
+### FOH mic
+Plug the measuring mic into a spare desk channel (SPARE is free, with 48V on). Keep it muted in every mix; the app checks. Press **Set up mic**, pick the channel, play music at gig level, and type what a sound level meter next to it reads.
+
+### Speaker check
+Noise out of the left top, right top, sub and bass cab, one at a time, through PC music. Says what is dead, or different from usual. It doesn't change any speaker level.
+
+### Analyse
+Looks back over the last 5 minutes: each singer's level and how even they are, and left against right guitar. Fix or Keep each one. Tone and clarity come later, with USB audio.
 
 ## What it never touches
-Preamp gain, 48V, monitor mixes, and any channel that isn't in its list. This version also doesn't move Main, or the sub and bass cab levels. It tells you if they differ from when you pressed Learn.
+Preamp gain, 48V, monitor mixes, EQ, compression, and any channel that isn't in its list.
 
 ## Claude
-`py -3.12 -m pip install "mcp>=2.3"`, then add the command `py -3.12 -m auto_mix mcp` with this folder as the working folder. The app has to be running. Read-only.
+Tick the box in the installer. Claude can read the mix, soundcheck and analysis, but can't change anything. The app has to be running.
 
-Settings, backups and log: `%LOCALAPPDATA%\0.05 AUTO MIX`.
+Presets, settings, backups and log: `%LOCALAPPDATA%\0.05 AUTO MIX`. Uninstalling leaves them.

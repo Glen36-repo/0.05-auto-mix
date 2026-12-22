@@ -24,9 +24,11 @@ class SettingsError(ValueError):
     pass
 
 
-def _preset(name: str, targets: dict[str, float], mutes: list[str]) -> dict[str, Any]:
-    # learned: per PA, the desk as it was when Learn was pressed
-    return {"name": name, "targets": {"own": dict(targets), "house": dict(targets)}, "mutes": mutes, "learned": {}}
+def _preset(name: str, targets: dict[str, float], mutes: list[str], level: float, ceiling: float) -> dict[str, Any]:
+    # learned: per PA, the desk as it was when Learn was pressed. tonight: the same, from the last soundcheck.
+    # level and ceiling: dB at the FOH mic. Starting values only, change them on the Mix screen.
+    return {"name": name, "targets": {"own": dict(targets), "house": dict(targets)}, "mutes": mutes, "learned": {}, "tonight": {},
+            "level": {"own": level, "house": level}, "ceiling": ceiling, "kept": {}}
 
 
 def defaults() -> dict[str, Any]:
@@ -45,7 +47,7 @@ def defaults() -> dict[str, Any]:
     full = {p["id"]: START_TARGET[p["kind"]] for p in parts} | {"acoustic": -6.5}
     acoustic = full | {"stew": 1.0, "chris": 1.0, "jamie": 1.0, "bass": -6.0, "drums": -9.0, "acoustic": -2.0}
     return {
-        "version": 1,
+        "version": 2,
         "desk": {"model": "StudioLive 24R", "serial": None, "host": None},
         "parts": parts,
         "extras": [
@@ -55,12 +57,26 @@ def defaults() -> dict[str, Any]:
         ],
         "low_mixes": [{"id": "sub", "name": "SUB", "mix": 11}, {"id": "cab", "name": "BASS CAB", "mix": 12}],
         "presets": {
-            "full": _preset("Full band", full, ["pad"]),
-            "acoustic": _preset("Acoustic wedding", acoustic, ["jamie_gtr", "chris_gtr", "pad", "delay"]),
-            "outside": _preset("Outside", full | {"bass": -4.5}, ["pad"]),
+            "full": _preset("Full band", full, ["pad"], 96.0, 100.0),
+            "acoustic": _preset("Acoustic wedding", acoustic, ["jamie_gtr", "chris_gtr", "pad", "delay"], 82.0, 90.0),
+            "outside": _preset("Outside", full | {"bass": -4.5}, ["pad"], 99.0, 102.0),
         },
         "active": "full",
+        # the measuring mic goes into a spare desk channel. offset: what turns its meter into dB in the room
+        "mic": {"channel": None, "offset": None, "gain": None, "at": None},
+        "noise_from": "music",  # which extra the PC's sound comes in on, for the speaker check
+        "speakers_usual": None,
     }
+
+
+def upgrade(d: dict[str, Any]) -> dict[str, Any]:
+    """Fill in what an older settings file didn't have."""
+    new = defaults()
+    if isinstance(d.get("presets"), dict):
+        for p in d["presets"].values():
+            for k, v in _preset("", {}, [], 96.0, 100.0).items():
+                p.setdefault(k, v)
+    return {k: v for k, v in new.items() if k not in ("parts", "extras", "low_mixes", "presets", "active")} | d | {"version": 2}
 
 
 def check(d: dict[str, Any]) -> None:
@@ -80,7 +96,12 @@ def check(d: dict[str, Any]) -> None:
             raise SettingsError("only mixes 11 (sub) and 12 (Bass Cab) can be used, the others are monitors")
         if d["active"] not in d["presets"]:
             raise SettingsError("the active preset doesn't exist")
+        ch = d["mic"]["channel"]
+        if ch is not None and (not isinstance(ch, int) or not 1 <= ch <= 32 or ch in chans):
+            raise SettingsError("the FOH mic needs a desk channel of its own")
         for pr in d["presets"].values():
+            if not 50 <= pr["ceiling"] <= 115 or any(not 50 <= v <= pr["ceiling"] for v in pr["level"].values()):
+                raise SettingsError(f"preset {pr.get('name')}: the FOH level has to be under its ceiling")
             if set(pr["targets"]) != set(PAS) or not isinstance(pr["mutes"], list) or not isinstance(pr["learned"], dict):
                 raise SettingsError(f"preset {pr.get('name')} is incomplete")
     except (KeyError, TypeError) as e:
@@ -99,10 +120,10 @@ class Settings:
         self.d = defaults()
         if self.path.exists():
             try:
-                loaded = json.loads(self.path.read_text("utf8"))
+                loaded = upgrade(json.loads(self.path.read_text("utf8")))
                 check(loaded)
                 self.d = loaded
-            except (OSError, ValueError) as e:  # includes SettingsError and bad JSON
+            except (OSError, ValueError, AttributeError) as e:  # includes SettingsError and bad JSON
                 kept = self.path.with_name(f"settings.broken-{time.strftime('%Y%m%d-%H%M%S')}.json")
                 os.replace(self.path, kept)
                 self.problem = f"The settings file couldn't be used ({e}). Kept as {kept.name}; starting from the standard band."

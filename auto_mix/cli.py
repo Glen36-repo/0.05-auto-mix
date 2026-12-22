@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import logging.handlers
+import sys
 import time
+import urllib.request
 import uuid
 import webbrowser
 from pathlib import Path
@@ -27,12 +30,13 @@ def client_id(folder: Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="auto-mix", description="0.05 AUTO MIX")
-    ap.add_argument("what", nargs="?", choices=["app", "mcp"], default="app")
+    ap.add_argument("what", nargs="?", choices=["app", "mcp", "claude-setup", "claude-remove"], default="app")
     ap.add_argument("--sim", action="store_true", help="use a pretend desk; its settings are kept apart from the real ones")
     ap.add_argument("--host", help="the desk's address, if it can't be found by itself")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="port for the app's own screen")
     ap.add_argument("--data", type=Path, help="folder for settings and logs")
     ap.add_argument("--no-window", action="store_true", help="don't open a window or browser")
+    ap.add_argument("--smoke-test", type=float, metavar="SECONDS", help="open, check the screen works on the pretend desk, close")
     ap.add_argument("--version", action="version", version=__version__)
     a = ap.parse_args(argv)
     if a.what == "mcp":
@@ -40,54 +44,96 @@ def main(argv: list[str] | None = None) -> int:
 
         mcp_main(a.port)
         return 0
+    if a.what.startswith("claude-"):
+        from . import claude_setup
 
+        return claude_setup.run(remove=a.what == "claude-remove")
+    return run_app(a)
+
+
+def run_app(a: argparse.Namespace) -> int:
     from .core import AutoMix
     from .web.server import serve
 
     folder = a.data or (data_dir() / "sim" if a.sim else data_dir())
     folder.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=[
-        logging.StreamHandler(), logging.handlers.RotatingFileHandler(folder / "auto-mix.log", maxBytes=1_000_000, backupCount=3,
-                                                                      encoding="utf8")])
+    handlers: list[logging.Handler] = [logging.handlers.RotatingFileHandler(
+        folder / "auto-mix.log", maxBytes=1_000_000, backupCount=3, encoding="utf8")]
+    if sys.stderr:  # the windowed app has none
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    url = f"http://127.0.0.1:{a.port}/"
+    title = "0.05 AUTO MIX" + (" (pretend desk)" if a.sim else "")
+    if _already_open(url):
+        logging.info("already running: opening another window on it")
+        return _window(title, url, None)
     sim = None
     if a.sim:
         from .desk.sim import FakeDesk
 
         sim = FakeDesk().start()
         app = AutoMix(folder, client_id(folder), host="127.0.0.1", port=sim.port)
+        sim.noise = lambda: app.noise
     else:
         app = AutoMix(folder, client_id(folder), host=a.host)
     try:
         srv = serve(app, a.port)
-    except OSError:
-        print(f"Port {a.port} is in use. Is 0.05 AUTO MIX already open?")
+    except OSError as e:
+        logging.error("can't use port %s: %s", a.port, e)
         return 1
     app.start()
-    url = f"http://127.0.0.1:{a.port}/"
-    print(f"0.05 AUTO MIX {__version__} at {url}" + (" (pretend desk)" if a.sim else ""))
+    logging.info("%s %s at %s", title, __version__, url)
     try:
-        if a.no_window:
-            _wait()
-        else:
-            try:
-                import webview
-            except ImportError:
-                webbrowser.open(url)
-                _wait()
-            else:
-                webview.create_window("0.05 AUTO MIX" + (" (pretend desk)" if a.sim else ""), url, width=1280, height=840,
-                                      background_color="#08080b")
-                webview.start()
+        if not a.no_window:
+            return _window(title, url, a.smoke_test)
+        while True:
+            time.sleep(3600)
     except KeyboardInterrupt:
-        pass
+        return 0
     finally:
         srv.shutdown()
         app.stop_app()
         if sim:
             sim.stop()
-    return 0
 
 
-def _wait() -> None:
-    while True:
-        time.sleep(3600)
+def _already_open(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url + "api/state", timeout=1) as r:
+            return "soundcheck" in json.load(r)
+    except (OSError, ValueError):
+        return False
+
+
+def _window(title: str, url: str, smoke: float | None) -> int:
+    try:
+        import webview
+    except ImportError:
+        if smoke:
+            logging.error("smoke test: no window toolkit")
+            return 1
+        webbrowser.open(url)
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            return 0
+    result = [0]
+    win = webview.create_window(title, url, width=1280, height=860, background_color="#08080b")
+
+    def smoke_test() -> None:
+        time.sleep(smoke or 0)
+        try:
+            strips, link = "document.querySelectorAll('.strip').length", "document.querySelector('#link').textContent"
+            seen = win.evaluate_js(f"[{strips}, {link}].join()")
+        except Exception as e:
+            seen = repr(e)
+        logging.info("smoke test saw: %s", seen)
+        result[0] = 0 if seen == "9,24R live" else 1
+        win.destroy()
+
+    if smoke:
+        webview.start(smoke_test)
+    else:
+        webview.start()
+    return result[0]

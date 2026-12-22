@@ -1,29 +1,15 @@
-// The Mix screen. The server sends the whole picture five times a second; this draws it and sends taps back.
-const $ = (q, el = document) => el.querySelector(q);
-const LO = -20, HI = 5, OFF = -83;
-const pos = (v, lo = LO, hi = HI) => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)) + '%';
-const num = (v) => (v > 0 ? '+' : v < 0 ? '\u2212' : '') + Math.abs(v).toFixed(1);
+// The Mix screen and what every screen shares. The server sends the whole picture five times a second;
+// this draws it and sends taps back.
+import { drawSoundcheck } from './soundcheck.js';
+import { drawAnalyse } from './analyse.js';
+import { playNoise } from './noise.js';
+import { $, LO, HI, act, buttons, el, num, onDraw, page, pos, put } from './common.js';
+const OFF = -83;
 const desk = (v) => v === null ? '\u2013' : v <= OFF ? 'Off' : num(v);
-const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-const put = (e, t) => { if (e.textContent !== t) e.textContent = t; };
-let S = null, dragging = null, asked = null, error = '', errorAt = 0;
-
-async function act(name, body = {}) {
-  try {
-    const r = await fetch('/api/do/' + name, { method: 'POST', headers: { 'X-Auto-Mix': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const d = await r.json();
-    if (r.ok) { error = ''; draw(d); } else { error = d.error; errorAt = Date.now(); if (S) draw(S); }
-  } catch { error = 'The app isn\u2019t answering.'; errorAt = Date.now(); if (S) draw(S); }
-}
-
-function buttons(box, list, pressed, click) {
-  const key = JSON.stringify(list);
-  if (box.dataset.key !== key) {
-    box.dataset.key = key;
-    box.replaceChildren(...list.map((x) => { const b = el('button', '', x.name); b.type = 'button'; b.dataset.id = x.id; b.onclick = () => click(x.id); return b; }));
-  }
-  for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.id === pressed);
-}
+const when = (s) => new Date(s * 1000).toLocaleString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const clock = (s) => new Date(s * 1000).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+let S = null, dragging = null, asked = null, error = '', errorAt = 0, view = 'mix';
+onDraw((d, problem) => { if (problem === undefined) { error = ''; draw(d); } else { error = problem; errorAt = Date.now(); if (S) draw(S); } });
 
 function makeStrip(p) {
   const s = el('article', 'strip ' + p.kind);
@@ -48,7 +34,7 @@ function makeStrip(p) {
     const off = q.now !== null && q.status !== 'on target';
     const bar = $('i', m); bar.style.height = q.now === null ? '0' : pos(q.now); bar.className = off ? 'bad' : '';
     put($('b', now), q.now === null ? '\u2013' : num(q.now));
-    put($('span', dk), q.desk_is === 'sub send' ? 'To sub' : 'Desk'); put($('b', dk), desk(q.desk_db));
+    put($('span', dk), q.desk_is === 'sub send' ? 'Sub' : 'Desk'); put($('b', dk), desk(q.desk_db));
     const diff = q.now === null ? 0 : Math.abs(q.now - q.target).toFixed(1);
     const [text, cls] = { 'on target': ['ON TARGET', 'ok'], low: ['LOW ' + diff, 'warn'], high: ['HIGH ' + diff, 'warn'], muted: ['MUTED', ''], 'no signal': ['NO SIGNAL', ''], 'fader down': ['FADER DOWN', ''],
       'desk muted': ['MUTED ON DESK', 'warn'], 'desk on': ['ON AT DESK', 'warn'], 'still in sub': ['STILL IN SUB', 'warn'], 'no desk': ['NO DESK', ''] }[q.status];
@@ -83,7 +69,8 @@ function draw(d) {
   banner.hidden = !sick; put(banner, sick);
   const C = $('#control'); C.setAttribute('aria-pressed', d.control); put(C, d.control ? 'Control ON' : 'View only'); C.disabled = !live && !d.control;
   put($('#note'), live && !d.pa.on_desk ? 'The desk is set for neither PA. Pick one.'
-    : d.preset.learned_at ? 'Learned ' + new Date(d.preset.learned_at * 1000).toLocaleString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not learned yet for ' + d.pa.names[d.pa.in_use]);
+    : d.preset.tonight_at ? 'Soundchecked ' + clock(d.preset.tonight_at)
+    : d.preset.learned_at ? 'Learned ' + when(d.preset.learned_at) + '. Not soundchecked tonight' : 'Not learned or soundchecked for ' + d.pa.names[d.pa.in_use]);
   const key = d.parts.map((p) => p.id + p.name + p.kind).join();
   if (!strips || strips.key !== key) { strips = { key, list: d.parts.map(makeStrip) }; $('#strips').replaceChildren(...strips.list); }
   d.parts.forEach((p, i) => strips.list[i].update(p));
@@ -91,6 +78,9 @@ function draw(d) {
   d.foh.low.forEach((m, i) => outs[i].update(m.db, m.muted)); outs.at(-1).update(d.foh.main_db, d.foh.main_muted);
   put($('#paname'), d.pa.on_desk ? d.pa.names[d.pa.on_desk] : live ? 'Neither PA' : '');
   put($('#bassto'), { own: 'Sub + Bass Cab', house: 'Main' }[d.pa.on_desk] ?? '\u2013');
+  put($('#level'), `${d.preset.level.toFixed(0)} dB, max ${d.preset.ceiling.toFixed(0)}`);
+  const M = $('#micnow'); put(M, d.mic.db !== null ? d.mic.db.toFixed(1) + ' dB' + (d.mic.over ? ' TOO LOUD' : '') : d.mic.channel ? 'Calibrate' : 'Set up mic');
+  M.classList.toggle('over', d.mic.over); M.classList.toggle('warned', !!d.mic.channel && !!d.mic.problem);
   const X = $('#extras');
   if (X.children.length !== d.extras.length) X.replaceChildren(...d.extras.map((x) => { const b = el('button'); b.type = 'button'; b.onclick = () => act('mute', { id: x.id }); b.append(el('b', '', x.name), el('br'), el('span')); return b; }));
   d.extras.forEach((x, i) => { const b = X.children[i]; b.setAttribute('aria-pressed', x.muted_in_preset); b.setAttribute('aria-label', 'Mute ' + x.name + ' in this preset');
@@ -98,12 +88,52 @@ function draw(d) {
   $('#learn').disabled = !live || !!d.busy; $('#undo').disabled = !live || !d.can_undo || !!d.busy; $('#undo').title = d.can_undo ?? '';
   if (error && Date.now() - errorAt > 8000) error = '';
   put($('#msg'), error || (d.busy ? 'Working\u2026' : d.message)); $('#msg').className = error ? 'bad' : '';
+  const run = d.soundcheck?.state === 'running', B = $('#badge');
+  B.hidden = !run && !d.preset.tonight_at; B.className = 'badge ' + (run ? 'run' : 'locked'); put(B, run ? 'AUTO RUNNING' : 'LOCKED');
+  drawSoundcheck($('#soundcheck'), d, view === 'soundcheck', error || (d.busy ? 'Working\u2026' : d.message), !!error);
+  drawAnalyse($('#analyse'), d, view === 'analyse');
+  playNoise(d.noise.on && d.noise.page === page, d.noise.side);
+  drawMic(d);
   const A = $('#ask');
   if (d.ask && asked !== d.ask.token) {
     asked = d.ask.token; put($('h2', A), d.ask.title);
     $('.lines', A).replaceChildren(...d.ask.lines.map((t) => el('li', '', t))); $('.warns', A).replaceChildren(...d.ask.warnings.map((t) => el('li', '', t)));
-    put($('#yes'), d.ask.moves_desk ? 'Do it' : 'Save'); if (!A.open) A.showModal(); $('#no').focus();
+    put($('#yes'), d.ask.go); if (!A.open) A.showModal(); $('#no').focus();
   } else if (!d.ask && A.open) A.close();
+}
+
+function show(v) {
+  view = v;
+  for (const id of ['mix', 'soundcheck', 'analyse']) $('#' + id).hidden = id !== v;
+  $('.presets').hidden = v !== 'mix'; $('footer').hidden = v === 'soundcheck';
+  for (const b of document.querySelectorAll('.tab')) { b.classList.toggle('on', b.dataset.view === v); if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  if (S) draw(S);
+}
+for (const b of document.querySelectorAll('.tab')) b.onclick = () => show(b.dataset.view);
+$('#auto').onclick = () => show('soundcheck');
+$('#toanalyse').onclick = () => { show('analyse'); act('analyse'); };
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+
+$('#level').onclick = () => {
+  put($('#leveldlg h2'), `${S.preset.name}, ${S.pa.names[S.pa.in_use]}`);
+  $('#lv').value = S.preset.level; $('#ce').value = S.preset.ceiling; $('#leveldlg').showModal();
+};
+$('#leveldlg form').onsubmit = (e) => { e.preventDefault(); $('#leveldlg').close(); act('level', { level: +$('#lv').value, ceiling: +$('#ce').value }); };
+export const openMic = () => { $('#reading').value = ''; $('#micdlg').showModal(); if (S) drawMic(S); };
+$('#micnow').onclick = openMic;
+document.addEventListener('open-mic', openMic);
+$('#micch').onchange = (e) => act('mic', { channel: e.target.value ? +e.target.value : null });
+$('#cal').onsubmit = (e) => { e.preventDefault(); act('calibrate', { reading: +$('#reading').value }); };
+function drawMic(d) {
+  if (!$('#micdlg').open) return;
+  const sel = $('#micch'), key = JSON.stringify(d.mic.spare);
+  if (sel.dataset.key !== key) {
+    sel.dataset.key = key;
+    sel.replaceChildren(new Option('None', ''), ...d.mic.spare.map((c) => new Option(`${c.channel}  ${c.name}`, c.channel)));
+  }
+  if (document.activeElement !== sel) sel.value = d.mic.channel ?? '';
+  put($('#miclive'), !d.mic.channel ? '' : d.mic.raw === null ? 'No meters yet' : d.mic.db !== null ? `Now ${d.mic.db.toFixed(1)} dB in the room` : `Desk meter ${num(d.mic.raw)} dB`);
+  put($('#micbad'), error || (d.mic.channel ? d.mic.problem : '')); $('#micbad').hidden = !$('#micbad').textContent; $('#cal').hidden = !d.mic.channel;
 }
 
 $('#yes').onclick = () => act('confirm', { token: asked });
@@ -119,4 +149,5 @@ $('#newname').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); 
 
 const es = new EventSource('/api/events');
 es.onmessage = (e) => draw(JSON.parse(e.data));
-es.onerror = () => { const b = $('#lost'); b.hidden = false; put(b, 'The app has stopped. Start 0.05 AUTO MIX again.'); };
+show('mix');
+es.onerror = () => { playNoise(false); const b = $('#lost'); b.hidden = false; put(b, 'The app has stopped. Start 0.05 AUTO MIX again.'); };

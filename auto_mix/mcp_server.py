@@ -43,6 +43,17 @@ def build(port: int = DEFAULT_PORT) -> Any:
         return {"active": s["preset"]["id"], "presets": s["presets"]}
 
     @mcp.tool()
+    def get_soundcheck() -> dict[str, Any]:
+        """The soundcheck now or the last one: who is set, what is needed, FOH level. Also the FOH mic and speaker check."""
+        s = _get("/api/state", port)
+        return {k: s[k] for k in ("soundcheck", "mic", "speakers")}
+
+    @mcp.tool()
+    def get_analysis() -> dict[str, Any]:
+        """The last Analyse: vocals and guitars compared, and what it found. Empty until Analyse is pressed in the app."""
+        return {"analysis": _get("/api/state", port)["analysis"]}
+
+    @mcp.tool()
     def get_log() -> list[dict[str, Any]]:
         """What the app did since it started, oldest first. `at` is seconds since 1970."""
         return _get("/api/log", port)

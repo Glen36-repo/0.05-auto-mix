@@ -1,0 +1,52 @@
+; Inno Setup script for the 0.05 AUTO MIX Windows installer. Run by installer/build.ps1.
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+
+[Setup]
+AppId={{B7A5D0C2-3F4E-4C1B-8E57-005A0D31C505}
+AppName=0.05 AUTO MIX
+AppVersion={#AppVersion}
+AppPublisher=0.05
+DefaultDirName={autopf}\0.05 AUTO MIX
+DisableProgramGroupPage=yes
+DefaultGroupName=0.05 AUTO MIX
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=..\dist
+OutputBaseFilename=0.05-AUTO-MIX-Setup-{#AppVersion}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\0.05 AUTO MIX.exe
+SetupIconFile=icon.ico
+CloseApplications=yes
+; presets and settings live in %LOCALAPPDATA%\0.05 AUTO MIX. Upgrading or uninstalling leaves them alone.
+
+[Tasks]
+Name: "desktopicon"; Description: "Desktop shortcut"
+Name: "firewall"; Description: "Let the 24R's meters through Windows Firewall (this app only, local network only)"
+Name: "claude"; Description: "Let Claude on this PC read the mix (it can't change anything)"
+
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+
+[Files]
+Source: "..\dist\auto-mix\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\0.05 AUTO MIX"; Filename: "{app}\0.05 AUTO MIX.exe"; WorkingDir: "{app}"
+Name: "{group}\0.05 AUTO MIX (pretend desk)"; Filename: "{app}\0.05 AUTO MIX.exe"; Parameters: "--sim --port 8766"; WorkingDir: "{app}"
+Name: "{group}\Uninstall 0.05 AUTO MIX"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\0.05 AUTO MIX"; Filename: "{app}\0.05 AUTO MIX.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Run]
+; remove first, so reinstalling doesn't leave two
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""0.05 AUTO MIX"""; Flags: runhidden; Tasks: firewall
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""0.05 AUTO MIX"" dir=in action=allow protocol=UDP remoteip=localsubnet program=""{app}\0.05 AUTO MIX.exe"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "Letting the 24R's meters through the firewall..."; Tasks: firewall
+Filename: "{app}\auto-mix.exe"; Parameters: "claude-setup"; Flags: runhidden runasoriginaluser; StatusMsg: "Adding it to Claude..."; Tasks: claude
+Filename: "{app}\0.05 AUTO MIX.exe"; Description: "Open 0.05 AUTO MIX now"; Flags: postinstall nowait skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""0.05 AUTO MIX"""; Flags: runhidden; RunOnceId: "firewall"
+Filename: "{app}\auto-mix.exe"; Parameters: "claude-remove"; Flags: runhidden; RunOnceId: "claude"

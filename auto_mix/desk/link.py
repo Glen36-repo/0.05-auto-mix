@@ -24,9 +24,9 @@ CONNECT_S = 5.0
 STATE_S = 10.0
 QUIET_S = 3.0  # no meters for this long, after they had been coming: the link is gone
 # Never written, whatever the allowed list says.
-# Aux sends and any monitor mix's own switches are in here: mixes 11 (sub) and 12 (Bass Cab) are the only ones the app touches.
-FORBIDDEN = re.compile(r"preampgain|digitalgain|10db_boost|48v|phantom|/aux\d+$|assign_aux(?!1[12]$)\d+$|^aux/ch(?!1[12]/)|_pan$"
-                       r"|permissions|presets|global/|main/")
+# Every monitor mix is in here: mixes 11 (sub) and 12 (Bass Cab) are the only ones the app touches. On Main, only the fader.
+FORBIDDEN = re.compile(r"preampgain|digitalgain|10db_boost|48v|phantom|/aux(?!1[12]$)\d+$|assign_aux(?!1[12]$)\d+$"
+                       r"|^aux/ch(?!1[12]/(?:mute|volume)$)|pan$|permissions|presets|global/|main/(?!ch1/volume$)")
 
 
 class WriteRefused(PermissionError):
@@ -60,7 +60,7 @@ def discover(timeout: float, model: str = "StudioLive 24R", serial: str | None =
 class DeskLink:
     def __init__(self, client_id: str, *, host: str | None = None, port: int = p.CONTROL_PORT, model: str = "StudioLive 24R",
                  serial: str | None = None, allowed: Callable[[str], bool] = lambda key: False,
-                 on_levels: Callable[[float, dict[int, float]], None] | None = None,
+                 on_levels: Callable[[float, dict[int, float], dict[int, float]], None] | None = None,
                  on_fader: Callable[[str, float], None] | None = None) -> None:
         self.client_id, self.fixed_host, self.fixed_port = client_id, host, port
         self.model, self.serial, self.allowed = model, serial, allowed
@@ -249,7 +249,9 @@ class DeskLink:
         elif kind == "levl":
             self.meters_at = time.monotonic()
             self.meter_level = rows
-            # stage 5: after gate, compressor, EQ and limiter, before the fader
+            # stage 5: after gate, compressor, EQ and limiter, before the fader. Stage 0: the raw input
+            before = rows.get((0, 0), ())
             after = rows.get((0, 5))
             if after and self.on_levels:
-                self.on_levels(self.meters_at, {i + 1: meter_db(v) for i, v in enumerate(after)})
+                self.on_levels(self.meters_at, {i + 1: meter_db(v) for i, v in enumerate(after)},
+                               {i + 1: meter_db(v) for i, v in enumerate(before)})

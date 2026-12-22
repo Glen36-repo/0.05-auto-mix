@@ -1,0 +1,319 @@
+"""The soundcheck against made-up bands. Time is made up too, so ten minutes of playing takes a second."""
+
+from __future__ import annotations
+
+import math
+import random
+
+import pytest
+
+from auto_mix.desk.scale import fader_db, fader_raw
+from auto_mix.levels import power, to_db
+from auto_mix.soundcheck import LIMIT_DB, Overall, Part, Soundcheck
+
+TARGETS = {"stew": -1.5, "chris": -1.5, "gtr": -7.5, "gtr2": -7.5, "bass": -5.5, "drums": -4.5}
+FADERS = {"stew": -3.0, "chris": -2.0, "gtr": -17.0, "gtr2": -18.0, "bass": -10.0, "drums": -12.5}
+LEVELS = {"stew": -22.0, "chris": -25.0, "gtr": -16.0, "gtr2": -15.5, "bass": -17.0, "drums": -21.0}
+KINDS = {"stew": "vox", "chris": "vox", "gtr": "gtr", "gtr2": "gtr", "bass": "bass", "drums": "drums"}
+CH = {n: i + 1 for i, n in enumerate(TARGETS)}
+
+
+class Band:
+    """Plays, and holds the desk's faders."""
+
+    def __init__(self, mode="fly", overall=None, faders=None, targets=None, only=None):
+        self.levels, self.targets = dict(LEVELS), dict(TARGETS | (targets or {}))
+        self.names = only or list(TARGETS)
+        self.on = set(self.names)
+        faders = FADERS | (faders or {})
+        self.desk = {f"line/ch{CH[n]}/volume": fader_raw(faders[n]) for n in self.names}
+        self.start = dict(self.desk)
+        if overall:
+            self.desk |= {k: fader_raw(v) for k, v in overall.faders.items()}
+        parts = [Part(n, n.upper(), KINDS[n], [CH[n]], {f"line/ch{CH[n]}/volume": faders[n]}) for n in self.names]
+        self.sc = Soundcheck(parts, lambda i: self.targets[i], mode, overall)
+        self.t, self.rng, self.moves, self.room = 0.0, random.Random(1), [], 134.0
+        self.spill = -42.0
+
+    def level_off(self):
+        return self.spill + self.rng.uniform(-2, 2)
+
+    def level(self, n):
+        k, t = KINDS[n], self.t
+        if n not in self.on:
+            return self.level_off() if k == "vox" else -90.0
+        if k == "vox":
+            line = (t * 0.2 + CH[n] * 0.3) % 1 < 0.7
+            return self.levels[n] + 2 * math.sin(t * 3) + self.rng.uniform(-1, 1) if line else self.level_off()
+        if k == "drums":
+            return self.levels[n] + 5 - 16 * ((t * 2) % 1)
+        return self.levels[n] + math.sin(t) + self.rng.uniform(-1, 1)
+
+    def fader(self, n):
+        return fader_db(self.desk[f"line/ch{CH[n]}/volume"])
+
+    def play(self, seconds):
+        for _ in range(round(seconds * 20)):
+            if self.sc.state != "running":
+                return
+            self.t += 0.05
+            lv = {CH[n]: self.level(n) for n in self.names}
+            spl = None
+            if self.sc.overall:
+                spl = self.at_mic(lv)
+            for k, raw in self.sc.frame(self.t, lv, spl):
+                assert abs(fader_db(raw) - fader_db(self.desk[k])) < 0.25, "a jump"
+                self.moves.append((self.t, k, raw))
+                self.desk[k] = raw
+
+    def at_mic(self, lv):
+        band = to_db(sum(power(lv[CH[n]] + self.fader(n)) for n in self.names))
+        return self.room + fader_db(self.desk["main/ch1/volume"]) + band
+
+    def balance(self):
+        """Each part's level against the band's 0, from the true levels."""
+        true = {n: self.levels[n] + self.fader(n) for n in self.names}
+        inst = [n for n in self.names if KINDS[n] != "vox"]
+        line = to_db(sum(power(true[n]) for n in inst) / sum(power(self.targets[n]) for n in inst))
+        return {n: true[n] - line - self.targets[n] for n in self.names}
+
+
+def test_on_the_fly_sets_everyone_and_locks():
+    b = Band()
+    b.play(120)
+    assert b.sc.state == "locked", b.sc.view()["prompt"]
+    err = b.balance()
+    vox = [err[n] for n in ("stew", "chris")]
+    assert all(abs(err[n]) < 1.5 for n in ("gtr", "gtr2", "bass")), err  # drums' peaky average is measured differently here
+    assert abs(vox[0] - vox[1]) < 1.0, err  # the two singers match each other
+    assert all(abs(b.fader(n) - FADERS[n]) <= LIMIT_DB + 0.1 for n in FADERS)
+
+
+def test_nothing_moves_after_lock():
+    b = Band()
+    b.play(120)
+    n = len(b.moves)
+    b.levels["stew"] += 6
+    b.play(60)
+    assert len(b.moves) == n
+
+
+def test_any_order_and_the_same_answer():
+    a, b = Band(), Band()
+    a.play(150)
+    for who in (["gtr"], ["gtr", "drums"], ["bass", "drums", "stew"], ["gtr2", "bass", "gtr", "chris"], list(TARGETS)):
+        b.on = set(who)
+        b.play(40)
+    assert b.sc.state == "locked"
+    assert abs((a.fader("stew") - a.fader("chris")) - (b.fader("stew") - b.fader("chris"))) < 1.0
+    assert abs((a.fader("gtr") - a.fader("bass")) - (b.fader("gtr") - b.fader("bass"))) < 1.0
+
+
+def test_spill_is_not_singing():
+    b = Band()
+    b.on -= {"stew", "chris"}
+    b.play(120)
+    v = {c["id"]: c for c in b.sc.view()["cards"]}
+    assert v["stew"]["state"] == v["chris"]["state"] == "not heard" and b.fader("stew") == pytest.approx(-3.0)
+    assert b.sc.view()["prompt"]["big"] in ("STEW", "CHRIS") and "sing over the band" in b.sc.view()["prompt"]["under"]
+
+
+def test_singing_without_the_band_does_not_count():
+    b = Band()
+    b.on = {"stew"}
+    b.play(60)
+    assert b.sc.part("stew").heard == 0
+
+
+def test_noodling_first_then_playing_properly():
+    b, ref = Band(), Band()
+    ref.play(150)
+    b.levels["gtr"] -= 14
+    b.on = {"gtr", "drums", "bass", "gtr2"}
+    b.play(30)
+    b.levels["gtr"] += 14
+    b.on = set(TARGETS)
+    b.play(120)
+    assert b.sc.state == "locked" and abs((b.fader("gtr") - b.fader("bass")) - (ref.fader("gtr") - ref.fader("bass"))) < 1.5
+
+
+def test_loud_comes_down_before_quiet_goes_up():
+    b = Band("steps", targets={"gtr": -14.0, "gtr2": 0.0})
+    b.play(120)
+    downs = [t for t, k, _ in b.moves if k == f"line/ch{CH['gtr']}/volume"]
+    ups = [t for t, k, _ in b.moves if k == f"line/ch{CH['gtr2']}/volume"]
+    assert b.fader("gtr") < FADERS["gtr"] and b.fader("gtr2") > FADERS["gtr2"]
+    assert downs and ups and max(downs) <= min(ups)
+
+
+def test_never_more_than_6_db_and_says_so():
+    b = Band(faders={"stew": -20.0})
+    b.play(120)
+    assert b.fader("stew") == pytest.approx(-14.0, abs=0.1) and b.sc.part("stew").short > 1
+    assert "limit" in next(c for c in b.sc.view()["cards"] if c["id"] == "stew")["note"]
+
+
+def test_fader_all_the_way_down_waits_for_a_hand():
+    b = Band(faders={"bass": -84.0})
+    b.play(120)
+    assert b.sc.state == "running" and b.sc.view()["prompt"]["big"] == "BASS" and "Bring it up" in b.sc.view()["prompt"]["under"]
+    b.desk[f"line/ch{CH['bass']}/volume"] = fader_raw(-12.0)
+    b.sc.fader_moved(f"line/ch{CH['bass']}/volume", fader_raw(-12.0))
+    b.play(60)
+    assert b.sc.state == "locked" and abs(b.fader("bass") - -12.0) <= 6.1
+
+
+def test_lets_go_of_a_fader_touched_after_it_was_set():
+    b = Band()
+    b.on -= {"chris"}
+    b.play(60)
+    key = f"line/ch{CH['stew']}/volume"
+    late = b.moves[-3] if b.moves else None
+    if late:  # the desk repeating one of our own moves back isn't a hand
+        b.sc.fader_moved(late[1], late[2])
+        assert not any(p.by_hand for p in b.sc.parts)
+    b.desk[key] = fader_raw(-9.0)
+    b.sc.fader_moved(key, fader_raw(-9.0))
+    b.on.add("chris")
+    b.play(90)
+    assert b.fader("stew") == pytest.approx(-9.0, abs=0.05) and b.sc.part("stew").by_hand and b.sc.state == "locked"
+
+
+@pytest.mark.parametrize("rise", ["feedback", "jump"])
+def test_stops_by_itself_when_a_mic_takes_off(rise):
+    b = Band()
+    b.on -= {"chris"}
+    b.play(60)
+    assert b.sc.state == "running"
+    b.levels["stew"] = -1.0 if rise == "feedback" else -6.0
+    n = len(b.moves)
+    b.play(6)
+    assert b.sc.state == "stopped" and "STEW" in b.sc.reason and len(b.moves) <= n + 80
+    held = dict(b.desk)
+    b.play(10)
+    assert b.desk == held
+
+
+def test_a_gap_in_the_meters_is_not_playing_time():
+    b = Band()
+    b.play(5)
+    heard = b.sc.part("gtr").heard
+    b.t += 600
+    b.play(1)
+    assert b.sc.part("gtr").heard < heard + 2
+
+
+def test_skip_and_no_singers_or_no_band():
+    b = Band()
+    b.on -= {"gtr2", "stew"}
+    b.sc.skip("gtr2")
+    b.sc.skip("stew")
+    b.play(90)
+    assert b.sc.state == "locked" and b.fader("stew") == pytest.approx(-3.0)
+    v = Band(only=["stew", "chris"])
+    v.play(120)
+    assert v.sc.state == "locked" and abs((v.levels["stew"] + v.fader("stew")) - (v.levels["chris"] + v.fader("chris"))) < 1
+
+
+# ---------------------------------------------------------------- step by step
+
+
+def test_step_by_step_calls_people_up_in_order():
+    b, called = Band("steps"), []
+    for _ in range(400):
+        big = b.sc.view()["prompt"]["big"]
+        if not called or called[-1] != big:
+            called.append(big)
+        what, pid = b.sc.now_step
+        band = {n for n in TARGETS if KINDS[n] != "vox"}
+        b.on = {"inst": {pid}, "band": band, "vox": band | {pid}}.get(what, set(TARGETS))
+        b.play(0.5)
+    assert b.sc.state == "locked"
+    called = [c for c in called if c not in ("SETTING", "LOCKING")]
+    assert called == ["DRUMS", "BASS", "GTR", "GTR2", "WHOLE BAND", "STEW", "CHRIS", "LOCKED"]
+    err = b.balance()
+    assert abs(err["stew"] - err["chris"]) < 1 and abs(err["gtr"] - err["bass"]) < 1.5
+
+
+def test_change_from_on_the_fly_to_step_by_step_keeps_what_is_set():
+    b = Band()
+    b.on -= {"chris"}
+    b.play(60)
+    set_already = {p.id for p in b.sc.parts if p.set_level is not None}
+    assert "stew" in set_already and "chris" not in set_already
+    b.sc.set_mode("steps")
+    assert b.sc.now_step == ("vox", "chris")
+    b.on.add("chris")
+    b.play(30)
+    assert b.sc.state == "locked"
+
+
+def test_redo_and_skip_a_step():
+    b = Band("steps")
+    b.sc.skip_step()
+    assert b.sc.part("drums").skipped and b.sc.now_step == ("inst", "bass")
+    b.play(200)
+    assert b.sc.state == "locked"
+    c = Band("steps")
+    with pytest.raises(ValueError, match="band balance"):
+        c.sc.go_to(5)  # a singer before there is anything to compare with
+    assert [s["state"] for s in c.sc.view()["steps"]] == ["now"] + ["next"] * 7
+    with pytest.raises(ValueError):
+        c.sc.step = 4
+        c.sc.skip_step()  # nothing heard yet
+
+
+# ---------------------------------------------------------------- overall level
+
+
+def foh(target=96.0, ceiling=100.0, main=-18.0):
+    return Overall(target, ceiling, {"main/ch1/volume": main, "aux/ch11/volume": -8.0})
+
+
+def spl(b, seconds=20):
+    """True average at the mic with the band playing."""
+    tot = n = 0
+    for _ in range(seconds * 20):
+        b.t += 0.05
+        tot += power(b.at_mic({CH[x]: b.level(x) for x in b.names}))
+        n += 1
+    return to_db(tot / n)
+
+
+@pytest.mark.parametrize("quiet", [-4.0, 3.0])
+def test_overall_level_reaches_the_target_and_moves_everything_together(quiet):
+    b = Band(overall=foh())
+    b.room = 134.0
+    b.room += 96.0 + quiet - spl(b)  # the band starts this far from the target
+    b.play(240)
+    assert b.sc.state == "locked", b.sc.view()["foh"]
+    assert spl(b) == pytest.approx(96.0, abs=1.6)
+    off = b.sc.overall.offset
+    assert fader_db(b.desk["main/ch1/volume"]) == pytest.approx(-18 + off, abs=0.05)
+    assert fader_db(b.desk["aux/ch11/volume"]) == pytest.approx(-8 + off, abs=0.05)
+
+
+def test_ceiling_wins_over_the_target():
+    b = Band(overall=foh(target=99.0, ceiling=99.0))
+    b.room += 95.0 - spl(b)
+    b.play(240)
+    assert b.sc.state == "locked" and spl(b) < 98.6 and "ceiling" in b.sc.overall.note
+
+
+def test_overall_never_more_than_6_db():
+    b = Band(overall=foh())
+    b.room += 80.0 - spl(b)
+    b.play(240)
+    assert b.sc.state == "locked" and b.sc.overall.offset == pytest.approx(6.0) and "6 dB limit" in b.sc.overall.note
+
+
+def test_moving_main_by_hand_ends_the_overall_step():
+    b = Band(overall=foh())
+    b.room += 91.0 - spl(b)
+    while b.sc.overall.phase != "move" and b.t < 400:
+        b.play(0.5)
+    b.play(1)
+    b.desk["main/ch1/volume"] = fader_raw(-10.0)
+    b.sc.fader_moved("main/ch1/volume", fader_raw(-10.0))
+    b.play(5)
+    assert b.sc.state == "locked" and fader_db(b.desk["main/ch1/volume"]) == pytest.approx(-10.0, abs=0.05)

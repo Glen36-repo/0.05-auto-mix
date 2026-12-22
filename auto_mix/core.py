@@ -6,12 +6,15 @@ Rules kept here:
 - things that go quiet are written before faders move, and faders before anything turns on.
 - a fader someone moves by hand is let go at once.
 - every change can be undone; after a change the desk is read back on a second connection and compared.
+- the automatic soundcheck asks once, then moves faders by itself, 6 dB either way at most. STOP ends it.
+- after a soundcheck nothing moves by itself.
 """
 
 from __future__ import annotations
 
 import copy
 import logging
+import queue
 import secrets
 import threading
 import time
@@ -21,10 +24,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import speakers
+from .analyse import analyse
 from .desk.link import DeskLink
-from .desk.scale import OFF_DB, fader_db
+from .desk.scale import OFF_DB, fader_db, fader_raw
 from .levels import Levels, power, to_db
 from .settings import PAS, TARGET_MAX, TARGET_MIN, Settings, SettingsError
+from .soundcheck import DOWN_DB, Overall, Part, Soundcheck
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +41,8 @@ LEARN_S = 10.0  # seconds of real playing before a part's level is trusted
 PLAN_S = 60.0  # a plan not confirmed in this time is dropped
 ON_TARGET_DB = 1.0
 MAIN = "main/ch1/volume"
+TONIGHT_S = 18 * 3600
+HISTORY_S = 300  # what Analyse looks back over
 
 
 class Refused(Exception):
@@ -50,6 +58,7 @@ class Plan:
     faders: dict[str, float] = field(default_factory=dict)
     on: dict[str, float] = field(default_factory=dict)
     done: str = ""
+    go: str = ""  # what the yes button says
     then: Callable[[], None] = lambda: None  # settings change that goes with it, once the desk accepted
     token: str = field(default_factory=lambda: secrets.token_hex(8))
     made: float = field(default_factory=time.monotonic)
@@ -72,7 +81,7 @@ class AutoMix:
         self.levels = Levels()
         desk = self.settings.d["desk"]
         self.link = DeskLink(client_id, host=host or desk["host"], port=port, model=desk["model"], serial=desk["serial"],
-                             allowed=self.allowed, on_levels=self.levels.add, on_fader=self._fader_moved)
+                             allowed=self.allowed, on_levels=self._meters, on_fader=self._fader_moved)
         self.glide_s = glide_s
         self.control = False
         self.busy = ""
@@ -86,11 +95,23 @@ class AutoMix:
         self._let_go: set[str] = set()
         self._line: float | None = None
         self._pa = "own"
+        self.check: Soundcheck | None = None
+        self._check_before: tuple[dict[str, float], dict[str, Any]] | None = None
+        self.analysis: dict[str, Any] | None = None
+        self.noise: dict[str, Any] = {"on": False, "side": "both", "page": ""}  # the screen that asked plays it
+        self.speakers: dict[str, Any] | None = None
+        self._frames: queue.Queue[tuple[Any, ...]] = queue.Queue(maxsize=400)
+        self._history: deque[tuple[float, dict[str, float]]] = deque()
+        self._mic: deque[tuple[float, float]] = deque(maxlen=200)  # time, raw input dB
+        self._n = 0
+        self._down = threading.Event()
 
     def start(self) -> None:
+        threading.Thread(target=self._listen, name="listener", daemon=True).start()
         self.link.start()
 
     def stop_app(self) -> None:
+        self._down.set()
         self._cancel.set()
         self.link.stop()
 
@@ -108,8 +129,25 @@ class AutoMix:
         ok |= {f"line/ch{c}/mute" for x in s.extras for c in x.get("channels", [])}
         ok |= {f"fxreturn/ch{r}/mute" for x in s.extras for r in x.get("fxreturns", [])}
         ok |= {f"line/ch{c}/assign_aux{m['mix']}" for x in s.parts + s.extras for c in x.get("channels", []) for m in s.low_mixes}
-        ok |= {f"aux/ch{m['mix']}/mute" for m in s.low_mixes}
+        ok |= {f"aux/ch{m['mix']}/{k}" for m in s.low_mixes for k in ("mute", "volume")} | {MAIN}
+        # what feeds the sub and bass cab from a part that only plays through them
+        ok |= {f"line/ch{c}/aux{m['mix']}" for p in s.parts if p.get("sub_only") for c in p["channels"] for m in s.low_mixes}
+        ok |= {f"line/ch{c}/lr" for c in self._noise_channels()}  # speaker check
         return key in ok
+
+    def _noise_channels(self) -> list[int]:
+        return next((x.get("channels", []) for x in self.settings.extras if x["id"] == self.settings.d["noise_from"]), [])
+
+    def _fader_keys(self, part: dict[str, Any], pa: str) -> list[str]:
+        """Every fader that moves the part on this PA, together."""
+        if self._level_key(part, pa).endswith("/volume"):
+            return [f"line/ch{c}/volume" for c in part["channels"]]
+        return [f"line/ch{c}/aux{m['mix']}" for c in part["channels"] for m in self.settings.low_mixes
+                if self.link.get(f"line/ch{c}/aux{m['mix']}") > 0.01] or [self._level_key(part, pa)]
+
+    def _masters(self, pa: str) -> list[str]:
+        """What sets the overall level: Main, and on our own PA the sub and bass cab with it."""
+        return [MAIN] + ([f"aux/ch{m['mix']}/volume" for m in self.settings.low_mixes] if pa == "own" else [])
 
     # ------------------------------------------------------------------ reading the desk
 
@@ -134,6 +172,10 @@ class AutoMix:
         """The item's switches into the sub and bass cab mixes, only where it is actually sent there."""
         return [f"line/ch{c}/assign_aux{m['mix']}" for c in item.get("channels", []) for m in self.settings.low_mixes
                 if self.link.get(f"line/ch{c}/aux{m['mix']}") > 0.01]
+
+    @staticmethod
+    def _is_fader(key: str) -> bool:
+        return key.endswith("/volume") or key.rsplit("/", 1)[1].startswith("aux")
 
     def _mute_keys(self, item: dict[str, Any]) -> list[str]:
         return ([f"line/ch{c}/mute" for c in item.get("channels", [])]
@@ -160,9 +202,11 @@ class AutoMix:
         return f"line/ch{ch}/volume"
 
     def _measure(self, pa: str) -> tuple[dict[str, tuple[float | None, float]], float | None]:
-        """Each part's level in the mix (after its fader) with seconds heard, and the band's 0 line."""
+        """Each part's level in the mix (after its fader) with seconds heard, and the band's 0 line.
+
+        0 is the band's loudness without vocals when every part is on its target."""
         out: dict[str, tuple[float | None, float]] = {}
-        instruments, playing = 0, []
+        instruments, playing = 0, list[tuple[float, float]]()
         for p in self.settings.parts:
             avg, secs = self.levels.average(p["channels"])
             fader = fader_db(self.link.get(self._level_key(p, pa)))
@@ -172,10 +216,11 @@ class AutoMix:
             instruments += 1
             level = out[p["id"]][0]
             if level is not None and secs >= 3.0:
-                playing.append(level)
+                playing.append((level, self.settings.target(p, pa)))
         # only while most of the band plays, so 0 doesn't jump when someone stops
         if len(playing) >= max(2, instruments // 2 + instruments % 2):
-            self._line = to_db(sum(power(x) for x in playing))
+            # set against the same parts' targets, so it's right whoever is playing
+            self._line = to_db(sum(power(x) for x, _ in playing) / sum(power(t) for _, t in playing))
         return out, self._line
 
     def signal(self) -> bool:
@@ -215,13 +260,23 @@ class AutoMix:
         with self._lock:
             was = self.busy
             self.control, self._plan = False, None
+            self.noise["on"] = False
+            if self.check and self.check.state == "running":
+                self.check.stop()
+                self._check_over()
+                was = "soundcheck"
             self.say("Stopped. Every fader stays where it is. Control is off." if was else "Stopped. Control is off.")
+
+    def _idle(self) -> None:
+        if self.busy:
+            raise Refused(f"Still busy: {self.busy}.")
+        if self.check and self.check.state == "running":
+            raise Refused("The soundcheck is running. Lock it or press STOP first.")
 
     def _ready(self) -> None:
         if not self.link.live:
             raise Refused("The desk isn't connected.")
-        if self.busy:
-            raise Refused(f"Still busy: {self.busy}.")
+        self._idle()
         if not self.control:
             raise Refused("View only. Turn Control on first.")
 
@@ -245,28 +300,47 @@ class AutoMix:
         """The preset's mutes, and the faders it was learned with on this PA."""
         for item in self.settings.parts + self.settings.extras:
             self._add_mute(plan, item, item["id"] in preset["mutes"])
-        learned = preset["learned"].get(pa)
-        if not learned:
-            plan.warnings.append(f"{preset['name']} has no learned mix for {PAS[pa]} yet, so only mutes change. Faders stay.")
+        tonight = self._tonight(preset, pa)
+        saved = tonight or preset["learned"].get(pa)
+        if not saved:
+            plan.warnings.append(f"{preset['name']} has no mix saved for {PAS[pa]} yet, so only mutes change. Faders stay.")
             return
         for p in self.settings.parts:
-            for c in p["channels"]:
-                key = f"line/ch{c}/volume"
-                want, now = learned["faders"].get(key), self.link.get(key)
-                if want is None or p["id"] in preset["mutes"] or abs(want - now) < 0.003:
+            if p["id"] in preset["mutes"]:
+                continue
+            keys = [f"line/ch{c}/volume" for c in p["channels"]]
+            keys += [k for k in self._fader_keys(p, pa) if k not in keys]
+            for key in keys:
+                want, now = saved["faders"].get(key), self.link.get(key)
+                if want is None or abs(want - now) < 0.003:
                     continue
                 plan.faders[key] = want
-                if c == p["channels"][0]:
+                if key == self._level_key(p, pa):
                     plan.lines.append(f"{p['name']}: {db_text(fader_db(now))} to {db_text(fader_db(want))}")
-        for key, name in self._watched().items():
-            want = learned["faders"].get(key)
-            if want is not None and abs(fader_db(want) - self._db(key)) > 0.5:
-                then, now_db = db_text(fader_db(want)), db_text(self._db(key))
-                plan.warnings.append(f"{name} was at {then} when you learned this, now {now_db}. "
-                                     "This version doesn't move it: set it by hand.")
+        names = {MAIN: "Main"} | {f"aux/ch{m['mix']}/volume": m["name"] for m in self.settings.low_mixes}
+        for key in self._masters(pa):
+            want = saved["faders"].get(key)
+            if want is None or abs(fader_db(want) - self._db(key)) < 0.3:
+                continue
+            then, now_db = db_text(fader_db(want)), db_text(self._db(key))
+            if tonight:
+                plan.faders[key] = want
+                plan.lines.append(f"{names[key]}: {now_db} to {then}")
+                if key == MAIN and fader_db(want) > self._db(key):
+                    plan.warnings.append(f"Louder: Main goes up {fader_db(want) - self._db(key):.1f} dB.")
+            else:  # learned somewhere else: how loud that room was says nothing about this one
+                plan.warnings.append(f"{names[key]} was at {then} when you learned this, now {now_db}. "
+                                     "It stays: the soundcheck sets the overall level.")
+        if not tonight:
+            plan.warnings.append(f"{preset['name']} hasn't been soundchecked tonight.")
+
+    @staticmethod
+    def _tonight(preset: dict[str, Any], pa: str) -> dict[str, Any] | None:
+        t = preset["tonight"].get(pa)
+        return t if t and 0 <= time.time() - t["at"] < TONIGHT_S else None
 
     def _watched(self) -> dict[str, str]:
-        """Saved by Learn and compared, but not moved yet: Main, the sub and cab masters and what feeds them."""
+        """Saved with a mix besides the channel faders: Main, the sub and cab masters and what feeds them."""
         out = {MAIN: "Main"}
         for m in self.settings.low_mixes:
             out[f"aux/ch{m['mix']}/volume"] = m["name"]
@@ -364,6 +438,10 @@ class AutoMix:
             self._add_mute(plan, item, mute)
             self._apply(plan, before)
 
+    def _faders_now(self) -> dict[str, float]:
+        keys = [f"line/ch{c}/volume" for p in self.settings.parts for c in p["channels"]] + list(self._watched())
+        return {k: round(self.link.get(k), 5) for k in keys}
+
     def ask_learn(self) -> None:
         """Plan saving the mix as it is now into the active preset. Moves nothing."""
         with self._lock:
@@ -372,7 +450,11 @@ class AutoMix:
             pa, preset = self.desk_pa(), self.settings.preset
             if pa is None:
                 raise Refused("The desk isn't set for 0.05 FOH or House FOH. Pick one first, then Learn.")
-            measured, line = self._measure(pa)
+            measured, _ = self._measure(pa)
+            # a new target is against everyone heard, added up
+            band = [lv for p in self.settings.parts if p["kind"] != "vox" and not self.desk_muted(p)
+                    for lv, secs in [measured[p["id"]]] if lv is not None and secs >= LEARN_S]
+            line = to_db(sum(power(x) for x in band)) if band else None
             targets, missing = {}, []
             for p in self.settings.parts:
                 level, secs = measured[p["id"]]
@@ -382,8 +464,7 @@ class AutoMix:
                     missing.append(p["name"])
                 else:
                     targets[p["id"]] = round(max(TARGET_MIN, min(TARGET_MAX, level - line)) * 2) / 2
-            keys = [f"line/ch{c}/volume" for p in self.settings.parts for c in p["channels"]] + list(self._watched())
-            learned = {"at": time.time(), "faders": {k: round(self.link.get(k), 5) for k in keys}, "heard": sorted(targets)}
+            learned = {"at": time.time(), "faders": self._faders_now(), "heard": sorted(targets)}
             mutes = [x["id"] for x in self.settings.parts + self.settings.extras if self.desk_muted(x)]
             plan = Plan(f"Save this mix as {preset['name']}, {PAS[pa]}?", done=f"Learned {preset['name']} for {PAS[pa]}.")
             plan.lines.append(f"Faders and mutes as they are now ({len(mutes)} muted)")
@@ -430,8 +511,7 @@ class AutoMix:
             # works with Control off too, e.g. straight after STOP: it only puts back what this app changed
             if not self.link.live:
                 raise Refused("The desk isn't connected.")
-            if self.busy:
-                raise Refused(f"Still busy: {self.busy}.")
+            self._idle()
             what, old, settings = self._undo.pop()
             plan = Plan("", done=f"Undone: {what}")
 
@@ -444,12 +524,435 @@ class AutoMix:
                 now = self.link.get(k)
                 if abs(now - v) < 1e-4:
                     continue
-                if k.endswith("/volume"):
+                if self._is_fader(k):
                     plan.faders[k] = v
                 else:
                     quieter = v > 0.5 if k.endswith("/mute") else v < 0.5
                     (plan.off if quieter else plan.on)[k] = v
             self._apply(plan, None)
+
+    # ------------------------------------------------------------------ listening
+
+    def _meters(self, t: float, after: dict[int, float], raw: dict[int, float]) -> None:
+        """From the link's thread, 20 times a second. Hands over and gets out of the way."""
+        self.levels.add(t, after)
+        try:
+            self._frames.put_nowait(("levels", t, after, raw))
+        except queue.Full:
+            pass
+
+    def _listen(self) -> None:
+        while not self._down.is_set():
+            try:
+                what, *rest = self._frames.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            try:
+                with self._lock:
+                    if what == "hand":
+                        if self.check and self.check.state == "running":
+                            self.check.fader_moved(*rest)
+                    else:
+                        self._heard(*rest)
+            except ConnectionError:
+                pass  # the link is down: the soundcheck waits for the meters to come back
+            except Exception:
+                log.exception("listening failed")
+                if self.check and self.check.state == "running":
+                    self.check.stop("Something went wrong in the app. Every fader stays where it is.")
+                    self._check_over()
+
+    def _heard(self, t: float, after: dict[int, float], raw: dict[int, float]) -> None:
+        self._n += 1
+        if self._n % 2 == 0:
+            self._history.append((t, {p["id"]: to_db(sum(power(after.get(c, -120.0)) for c in p["channels"]))
+                                      for p in self.settings.parts}))
+            while self._history and self._history[0][0] < t - HISTORY_S:
+                self._history.popleft()
+        ch = self.settings.d["mic"]["channel"]
+        if ch:
+            self._mic.append((t, raw.get(ch, -120.0)))
+        c = self.check
+        if c is None or c.state != "running":
+            return
+        offset = self.settings.d["mic"]["offset"]
+        writes = c.frame(t, after, raw.get(ch, -120.0) + offset if ch and offset is not None else None)
+        for key, v in writes:
+            self.link.write(key, v)
+        if c.state != "running":
+            self._check_over()
+
+    # ------------------------------------------------------------------ the FOH mic
+
+    def mic_level(self, seconds: float = 1.0) -> float | None:
+        """dB in the room if calibrated, averaged."""
+        offset = self.settings.d["mic"]["offset"]
+        raw = self._mic_raw(seconds)
+        return None if raw is None or offset is None else raw + offset
+
+    def _mic_raw(self, seconds: float) -> float | None:
+        now = time.monotonic()
+        vals = [v for t, v in list(self._mic) if now - t <= seconds]
+        return speakers.average(vals) if vals else None
+
+    def mic_problem(self) -> str:
+        """Why the mic can't be used, or nothing. An open measuring mic would feed back."""
+        m, get = self.settings.d["mic"], self.link.get
+        if m["channel"] is None:
+            return "No FOH mic chosen."
+        pre = f"line/ch{m['channel']}/"
+        if get(pre + "lr") > 0.5 and get(pre + "mute") < 0.5 and get(pre + "volume") > 0.01:
+            return "The FOH mic is open in Main and could feed back. Mute it or pull its fader down."
+        mixes = [a for a in range(1, 33) if get(f"{pre}aux{a}") > 0.01 and get(f"{pre}assign_aux{a}") > 0.5]
+        if mixes:
+            names = [str(self.link.state.get(f"aux/ch{a}/username") or f"mix {a}") for a in mixes]
+            return f"The FOH mic is turned up in {', '.join(names)}. Turn it down there first."
+        if m["offset"] is None:
+            return "The FOH mic isn't calibrated."
+        if m["gain"] is not None and abs(get(pre + "preampgain") - m["gain"]) > 0.002:
+            return "The FOH mic's gain has changed. Calibrate it again."
+        return ""
+
+    def set_mic(self, channel: int | None) -> None:
+        with self._lock:
+            self._idle()
+            old = self.settings.d["mic"]
+            self.settings.d["mic"] = {"channel": channel, "offset": None, "gain": None, "at": None}
+            try:
+                self.settings.save()
+            except SettingsError as e:
+                self.settings.d["mic"] = old
+                raise Refused(f"Not changed: {e}.") from e
+            self._mic.clear()
+            self.say(f"The FOH mic is on channel {channel}. Now calibrate it." if channel else "No FOH mic.")
+
+    def calibrate(self, reading: float) -> None:
+        """`reading`: what a sound level meter next to the mic says right now."""
+        with self._lock:
+            self._idle()
+            m = self.settings.d["mic"]
+            raw = self._mic_raw(5.0)
+            if m["channel"] is None or raw is None:
+                raise Refused("Choose the FOH mic's channel first.")
+            if not 60 <= reading <= 115:
+                raise Refused("Type what the sound level meter reads, between 60 and 115 dB.")
+            if raw < -65:
+                raise Refused("The mic is too quiet. Play music or noise at gig level, and check its gain and 48V.")
+            if raw > -3:
+                raise Refused("The mic is overloading. Turn its gain down, then try again.")
+            gain = self.link.get(f"line/ch{m['channel']}/preampgain")
+            m |= {"offset": round(reading - raw, 2), "gain": gain, "at": time.time()}
+            self.settings.save()
+            self.say(f"FOH mic calibrated to {reading:.0f} dB.")
+
+    def set_level(self, level: float, ceiling: float) -> None:
+        with self._lock:
+            pr, pa = self.settings.preset, self.pa
+            level, ceiling = float(round(level)), float(round(ceiling))
+            if not 60 <= level <= ceiling <= 110:
+                raise Refused("The level has to be 60 dB or more, and no higher than the ceiling. The ceiling goes up to 110 dB.")
+            pr["level"][pa], pr["ceiling"] = level, ceiling
+            other = "house" if pa == "own" else "own"
+            pr["level"][other] = min(pr["level"][other], ceiling)
+            self.settings.save()
+            self.say(f"{pr['name']}: {level:.0f} dB at the mic, never louder than {ceiling:.0f}. The desk hasn't moved.")
+
+    # ------------------------------------------------------------------ soundcheck
+
+    def ask_soundcheck(self, mode: str) -> None:
+        with self._lock:
+            if mode not in ("fly", "steps"):
+                raise Refused("Pick On the fly or Step by step.")
+            self._ready()
+            pa, preset = self.desk_pa(), self.settings.preset
+            if pa is None:
+                raise Refused("The desk isn't set for 0.05 FOH or House FOH. Pick one first.")
+            plan = Plan(f"Start the soundcheck: {preset['name']}, {PAS[pa]}?", go="Start", done="Soundcheck running.",
+                        then=lambda: self._start_check(mode, pa))
+            for item in self.settings.parts + self.settings.extras:
+                self._add_mute(plan, item, item["id"] in preset["mutes"])
+            plan.lines.append("Faders move by themselves, up to 6 dB either way from where they are now")
+            problem = self._level_problem(pa)
+            if problem:
+                plan.warnings.append(f"It won't set the overall level. {problem}")
+            else:
+                plan.lines.append(f"At the end the FOH level goes to {preset['level'][pa]:.0f} dB at the mic")
+            down = [p["name"] for p in self.settings.parts if p["id"] not in preset["mutes"]
+                    and self._db(self._level_key(p, pa)) <= DOWN_DB]
+            if down:
+                plan.warnings.append(f"Fader all the way down: {', '.join(down)}. Bring it up on the desk, or it gets skipped.")
+            if pa == "own" and self.link.get(f"aux/ch{self.settings.low_mixes[0]['mix']}/auxpremode") < 0.01:
+                plan.warnings.append("The sub is still Pre1, so moving DRUMS doesn't change the drums in the sub.")
+            plan.warnings.append("Only for soundcheck. Don't run it during a set.")
+            self._offer(plan)
+
+    def _level_problem(self, pa: str) -> str:
+        problem = self.mic_problem()
+        if not problem and any(self._db(k) <= DOWN_DB for k in self._masters(pa)):
+            problem = "Main, the sub or the bass cab is all the way down."
+        if not problem and self.link.get("main/ch1/mute") > 0.5:
+            problem = "Main is muted."
+        return problem
+
+    def _start_check(self, mode: str, pa: str) -> None:
+        preset, s = self.settings.preset, self.settings
+        self._check_before = (dict(self.link.state), copy.deepcopy(s.d))
+        parts = [Part(p["id"], p["name"], p["kind"], p["channels"], {k: self._db(k) for k in self._fader_keys(p, pa)})
+                 for p in s.parts if p["id"] not in preset["mutes"]]
+        overall = None if self._level_problem(pa) else Overall(
+            preset["level"][pa], preset["ceiling"], {k: self._db(k) for k in self._masters(pa)})
+        self.check = Soundcheck(parts, lambda i: s.target(s.item(i), pa), mode, overall)
+
+    def soundcheck_do(self, what: str, part: str = "", mode: str = "", step: int = 0) -> None:
+        with self._lock:
+            c = self.check
+            if c is None or c.state != "running":
+                raise Refused("The soundcheck isn't running.")
+            try:
+                if what == "skip":
+                    c.skip(part)
+                elif what == "redo":
+                    c.redo(part)
+                elif what == "skip_step":
+                    c.skip_step()
+                elif what == "redo_step":
+                    c.redo_step()
+                elif what == "go_to":
+                    c.go_to(step)
+                elif what == "mode" and mode in ("fly", "steps"):
+                    c.set_mode(mode)
+                elif what == "lock":
+                    c.lock()
+                    self._check_over()
+                else:
+                    raise Refused("No such button.")
+            except KeyError:
+                raise Refused(f"No part called {part}.") from None
+            except ValueError as e:
+                raise Refused(str(e)) from e
+
+    def _check_over(self) -> None:
+        """Locked or stopped: keep what's needed to undo it, and tonight's mix if it finished."""
+        c = self.check
+        if c is None or self._check_before is None:
+            return
+        state, settings = self._check_before
+        self._check_before = None
+        faders = {k: v + p.offset for p in c.parts for k, v in p.faders.items()}
+        if c.overall:
+            faders |= {k: v + c.overall.offset for k, v in c.overall.faders.items()}
+        moved = {k: float(state[k]) for k in faders if abs(self.link.get(k) - float(state.get(k, 0.0))) > 0.001}
+        if moved:
+            self._undo.append(("Soundcheck", moved, settings))
+        if c.state != "locked":
+            self.control = False
+            self.say((c.reason or "Soundcheck stopped.") + " Control is off.")
+            return
+        pa = self.pa
+        self.settings.preset["tonight"][pa] = {"at": time.time(), "faders": self._faders_now(),
+                                               "level": c.overall.now if c.overall else None}
+        self.settings.save()
+        short = [p.name for p in c.active if p.short]
+        note = f" {', '.join(short)} reached the 6 dB limit: check the gain." if short else ""
+        left = [p.name for p in c.active if not p.done]
+        note += f" Not set: {', '.join(left)}." if left else ""
+        if c.overall and c.overall.note:
+            note += f" FOH level: {c.overall.note}."
+        self.say(f"Locked. {self.settings.preset['name']} is soundchecked for {PAS[pa]}.{note}")
+        sent = {k: fader_raw(v) for k, v in faders.items() if k in moved}
+        if sent:
+            threading.Thread(target=self._check_locked, args=(sent,), daemon=True).start()
+
+    def _check_locked(self, sent: dict[str, float]) -> None:
+        try:
+            wrong = self._check(sent)
+        except OSError:
+            return
+        if wrong:
+            self.say(f"Locked, but the desk doesn't match on {', '.join(wrong[:4])}. Check the desk.")
+
+    # ------------------------------------------------------------------ analyse
+
+    def run_analyse(self) -> None:
+        with self._lock:
+            if not self.link.live:
+                raise Refused("The desk isn't connected.")
+            pa = self.pa
+            parts = [{"id": p["id"], "name": p["name"], "kind": p["kind"], "target": self.settings.target(p, pa),
+                      "fader": self._db(self._level_key(p, pa)), "muted": self.desk_muted(p),
+                      "pan": self.link.state.get(f"line/ch{p['channels'][0]}/pan") if len(p["channels"]) == 1 else None}
+                     for p in self.settings.parts]
+            a = analyse([f for _, f in self._history], parts)
+            kept = self.settings.preset["kept"]
+            a["finds"] = [f for f in a["finds"] if f["moves"] or abs(f["value"] - kept.get(f"{pa}:{f['id']}", 1e9)) >= 1.5]
+            self.analysis = a | {"at": time.time(), "pa": pa, "preset": self.settings.active}
+            if a["enough"]:
+                self.say(f"Listened to {a['seconds']} seconds of the band. {len(a['finds'])} to check.")
+            else:
+                self.say("Not enough playing yet. Play a song, then press Analyse.")
+
+    def ask_fixes(self, fix: list[str], keep: list[str]) -> None:
+        with self._lock:
+            a = self.analysis
+            if a is None or a["pa"] != self.pa or a["preset"] != self.settings.active:
+                raise Refused("The preset or PA has changed since. Analyse again.")
+            finds = {f["id"]: f for f in a["finds"]}
+            if not set(fix + keep) <= set(finds) or set(fix) & set(keep) or not all(finds[i]["moves"] for i in fix):
+                raise Refused("Those findings have gone. Analyse again.")
+            pa, preset = a["pa"], self.settings.preset
+            plan = Plan("Apply the fixes?" if fix else "Keep these?", done="Fixes applied." if fix else "Kept.")
+            for i in fix:
+                for pid, move in finds[i]["moves"].items():
+                    part = self._part(pid)
+                    for key in self._fader_keys(part, pa):
+                        now = self._db(key)
+                        plan.faders[key] = fader_raw(min(now + move, 6.0 if now < 6.0 else now))
+                    main_key = self._level_key(part, pa)
+                    was, will = db_text(self._db(main_key)), db_text(fader_db(plan.faders[main_key]))
+                    plan.lines.append(f"{part['name']}: {was} to {will}")
+            targets, notes = dict[str, float](), dict[str, float]()
+            for i in keep:
+                if finds[i]["now"]:
+                    targets |= {pid: round(max(TARGET_MIN, min(TARGET_MAX, v)) * 2) / 2 for pid, v in finds[i]["now"].items()}
+                else:
+                    notes[f"{pa}:{i}"] = finds[i]["value"]
+            plan.lines += [f"{self._part(i)['name']}: target becomes {db_text(t)}" for i, t in targets.items()]
+            plan.lines += [f"Won't mention again: {finds[i]['title']}" for i in keep if not finds[i]["now"]]
+
+            def save() -> None:
+                preset["targets"][pa].update(targets)
+                preset["kept"].update(notes)
+                self.analysis = None
+                self.settings.save()
+
+            plan.then = save
+            if plan.writes:
+                self._ready()
+            self._offer(plan)
+
+    # ------------------------------------------------------------------ speaker check
+
+    def ask_speakers(self, page: str) -> None:
+        with self._lock:
+            self._ready()
+            if self.desk_pa() != "own":
+                raise Refused("The speaker check is for our own PA. Set 0.05 FOH first.")
+            problem = self.mic_problem()
+            if problem and "calibrated" not in problem and "gain has changed" not in problem:
+                raise Refused(problem)
+            if self.link.get("main/ch1/mute") > 0.5:
+                raise Refused("Main is muted.")
+            chans = self._noise_channels()
+            if not chans or self._db(f"line/ch{chans[0]}/volume") <= DOWN_DB:
+                raise Refused("The PC music fader is all the way down.")
+            if self.signal():
+                raise Refused("Someone is playing. The speaker check needs a quiet room.")
+            plan = Plan("Start the speaker check?", go="Start", done="Speaker check running. Quiet please.")
+            plan.lines = ["About 20 seconds of noise, one speaker at a time", "PC music goes back to how it was afterwards"]
+            mixes = [a for a in range(1, 33) if a not in {m["mix"] for m in self.settings.low_mixes}
+                     and any(self.link.get(f"line/ch{c}/aux{a}") > 0.01 and self.link.get(f"line/ch{c}/assign_aux{a}") > 0.5
+                             for c in chans)]
+            if mixes:
+                names = [str(self.link.state.get(f"aux/ch{a}/username") or f"mix {a}") for a in mixes]
+                plan.warnings.append(f"The noise also goes to: {', '.join(names)}. In-ears out first.")
+            plan.then = lambda: self._start_speakers(page)
+            self._plan = plan
+
+    def _start_speakers(self, page: str) -> None:
+        self._cancel.clear()
+        self.busy = "speaker check"
+        self.speakers = {"at": time.time(), "results": [], "running": "Listening to the quiet room", "note": ""}
+        threading.Thread(target=self._speaker_work, args=(page,), name="speakers", daemon=True).start()
+
+    def _speaker_work(self, page: str) -> None:
+        chans, s = self._noise_channels(), self.speakers or {}
+        outs = speakers.outputs(chans, self.settings.low_mixes)
+        switches = sorted({k for o in outs for k in o["on"]})
+        mutes = [f"line/ch{c}/mute" for c in chans]
+        before = {k: self.link.get(k) for k in switches + mutes}
+        ceiling, measured = self.settings.preset["ceiling"], dict[str, float]()
+
+        def wait(sec: float) -> bool:
+            """False when stopped, or when it gets too loud."""
+            end = time.monotonic() + sec
+            while time.monotonic() < end:
+                loud = self.mic_level(0.5)
+                if loud is not None and loud > ceiling:
+                    s["note"] = f"Stopped: louder than {ceiling:.0f} dB at the mic."
+                    return False
+                if self._cancel.wait(0.05):
+                    s["note"] = "Stopped."
+                    return False
+            return True
+
+        finished = False
+        try:
+            for k in switches:
+                self.link.write(k, 0.0)
+            for k in mutes:
+                self.link.write(k, 0.0)
+            ok = wait(2.0)
+            room = self._mic_raw(1.5) or -120.0
+            for o in outs if ok else []:
+                row = {"id": o["id"], "name": o["name"], "level": None, "state": "", "note": ""}
+                if o["sends"] and all(self.link.get(k) <= 0.01 for k in o["sends"]):
+                    row |= {"state": "skipped",
+                            "note": f"PC music isn't turned up in {o['name']}. Turn that send up once to check it."}
+                    s["results"].append(row)
+                    continue
+                s["running"] = o["name"]
+                for k in o["on"]:
+                    self.link.write(k, 1.0)
+                self.noise = {"on": True, "side": o["side"], "page": page}
+                ok = wait(3.5)
+                level = self._mic_raw(2.0) or -120.0
+                desk_hears = any(self.levels.playing([c]) for c in chans)
+                self.noise = self.noise | {"on": False}
+                ok = ok and wait(0.7)
+                for k in o["on"]:
+                    self.link.write(k, 0.0)
+                if not ok:
+                    break
+                if level - room < speakers.HEARD_DB:
+                    row |= {"state": "not heard", "note": "Check its power, cable and amp." if desk_hears
+                            else "No noise reached the desk on PC music. Is the PC's sound going to the desk?"}
+                else:
+                    measured[o["id"]] = level
+                    row |= {"state": "ok", "level": round(level, 1)}
+                s["results"].append(row)
+            finished = bool(ok)
+        except (OSError, ValueError) as e:
+            log.exception("speaker check failed")
+            s["note"] = f"Lost the desk part way: {e}. Check PC music on the desk."
+        finally:
+            self.noise = self.noise | {"on": False}
+            time.sleep(0.3)  # let the noise die before anything opens
+            try:
+                for k, v in before.items():
+                    self.link.write(k, v)
+            except (OSError, ValueError):
+                s["note"] = "Lost the desk part way. PC music may be switched off on the desk: check it."
+            diff = speakers.compare(measured, self.settings.d["speakers_usual"])
+            for row in s["results"]:
+                d = diff.get(row["id"])
+                if row["state"] == "ok" and d is not None and abs(d) >= speakers.ODD_DB:
+                    row |= {"state": "odd", "note": f"{abs(d):.0f} dB {'louder' if d > 0 else 'quieter'} than usual"}
+            gap = measured["left"] - measured["right"] if {"left", "right"} <= set(measured) else 0.0
+            if finished and abs(gap) >= 3.0:
+                quiet = "Left" if gap < 0 else "Right"
+                s["note"] = f"{quiet} top is {abs(gap):.0f} dB quieter than the other. Is the mic in the middle?"
+            s |= {"running": "", "measured": measured if finished else {}}
+            self.busy = ""
+            self.say(s["note"] or "Speaker check finished.")
+
+    def speakers_usual(self) -> None:
+        with self._lock:
+            m = (self.speakers or {}).get("measured")
+            if not m or not {"left", "right"} <= set(m):
+                raise Refused("Finish a speaker check first, with both tops heard.")
+            self.settings.d["speakers_usual"] = dict(m)
+            self.settings.save()
+            self.say("Saved as how the speakers usually sound.")
 
     # ------------------------------------------------------------------ doing it
 
@@ -520,6 +1023,11 @@ class AutoMix:
 
     def _fader_moved(self, key: str, raw: float) -> None:
         """Called by the link for every fader move, ours included (the desk repeats them back)."""
+        if self.check:
+            try:
+                self._frames.put_nowait(("hand", key, raw))
+            except queue.Full:
+                pass
         ours = self._gliding.get(key)
         if ours and min(abs(raw - v) for v in ours) > HAND_RAW:
             self._let_go.add(key)
@@ -570,6 +1078,12 @@ class AutoMix:
             low = [{"id": m["id"], "name": m["name"], "muted": link.get(f"aux/ch{m['mix']}/mute") > 0.5,
                     "db": round(self._db(f"aux/ch{m['mix']}/volume"), 1) if known else None} for m in s.low_mixes]
             learned = preset["learned"].get(pa)
+            tonight = self._tonight(preset, pa)
+            mic = s.d["mic"]
+            level = self.mic_level()
+            taken = {c for x in s.parts + s.extras for c in x.get("channels", [])}
+            spare = [{"channel": c, "name": str(link.state.get(f"line/ch{c}/username") or f"Ch {c}")} for c in range(1, 33)
+                     if c not in taken] if known else []
             plan = self._plan
             if plan and time.monotonic() - plan.made > PLAN_S:
                 plan = self._plan = None
@@ -577,12 +1091,20 @@ class AutoMix:
                 "link": {"status": link.status, "detail": link.detail, "drops": link.drops, "settings": len(link.state)},
                 "control": self.control, "busy": self.busy, "message": self.message, "signal": known and self.signal(),
                 "pa": {"in_use": pa, "on_desk": self.desk_pa() if known else None, "names": PAS},
-                "preset": {"id": s.active, "name": preset["name"], "learned_at": learned["at"] if learned else None},
-                "presets": [{"id": i, "name": p["name"], "learned": sorted(p["learned"])} for i, p in s.d["presets"].items()],
+                "preset": {"id": s.active, "name": preset["name"], "learned_at": learned["at"] if learned else None,
+                           "tonight_at": tonight["at"] if tonight else None,
+                           "level": preset["level"][pa], "ceiling": preset["ceiling"]},
+                "presets": [{"id": i, "name": p["name"], "learned": sorted(p["learned"]),
+                             "tonight": [x for x in PAS if self._tonight(p, x)]} for i, p in s.d["presets"].items()],
                 "parts": parts, "extras": extras,
                 "foh": {"main_db": round(self._db(MAIN), 1) if known else None, "main_muted": link.get("main/ch1/mute") > 0.5,
                         "low": low},
+                "mic": {"channel": mic["channel"], "problem": self.mic_problem() if known else "", "spare": spare,
+                        "db": None if level is None else round(level, 1), "raw": self._mic_raw(1.0), "calibrated_at": mic["at"],
+                        "over": level is not None and level > preset["ceiling"]},
+                "soundcheck": self.check.view() if self.check else None, "analysis": self.analysis,
+                "speakers": self.speakers, "has_usual": bool(s.d["speakers_usual"]), "noise": self.noise,
                 "ask": {"token": plan.token, "title": plan.title, "lines": plan.lines, "warnings": plan.warnings,
-                        "moves_desk": bool(plan.writes)} if plan else None,
+                        "moves_desk": bool(plan.writes), "go": plan.go or ("Do it" if plan.writes else "Save")} if plan else None,
                 "can_undo": self._undo[-1][0] if self._undo else None,
             }

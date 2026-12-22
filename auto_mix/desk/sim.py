@@ -14,9 +14,11 @@ import struct
 import threading
 import time
 import zlib
+from collections.abc import Callable
 from typing import Any
 
 from . import protocol as p
+from .scale import fader_db
 
 NAMES = {1: "Stew 25a", 2: "CHRIS", 3: "JAMIE", 4: "SPARE", 5: "SPARE 2", 6: "BASS", 7: "JAMIE GTR", 8: "CHRIS GTR", 9: "DRUMS",
          10: "DRUMS", 11: "ACOUSTIC", 12: "STOMP", 13: "SAMPLE PAD", 21: "Lead", 22: "Bass vox", 23: "aux", 24: "AUX"}
@@ -24,6 +26,7 @@ VOLUME = {1: .672, 2: .694, 3: .721, 4: .0077, 6: 0.0, 7: .413, 8: .399, 9: .463
           23: .771, 24: .771}
 SUB_SEND = {6: .5296, 8: .0729, 9: .5759, 10: .5759, 23: .7891, 24: .7891}
 CAB_SEND = {6: .8118}
+MIC = 4  # the measuring mic is plugged into SPARE
 # after-processing level each part plays at (dBFS, average) and how jumpy it is
 PLAYS = {1: (-22, 4), 2: (-24, 5), 3: (-23, 7), 6: (-17, 2), 7: (-16, 2), 8: (-15.5, 2), 9: (-21, 6), 10: (-21, 6)}
 
@@ -35,7 +38,7 @@ def start_values() -> dict[str, Any]:
         pre = f"line/ch{c}/"
         s |= {pre + "username": NAMES.get(c, f"Ch. {c}"), pre + "volume": VOLUME.get(c, 0.0), pre + "lr": 1.0, pre + "48v": 0.0,
               pre + "mute": 1.0 if c > 12 and c not in (23, 24) or c == 12 else 0.0, pre + "link": float(c in (9, 10, 23, 24)),
-              pre + "preampgain": .2}
+              pre + "preampgain": .2, pre + "pan": {7: 0.0, 8: 1.0, 9: 0.0, 10: 1.0, 23: 0.0, 24: 1.0}.get(c, .5)}
         for a in range(1, 17):
             s[pre + f"assign_aux{a}"] = 1.0
             s[pre + f"aux{a}"] = {11: SUB_SEND, 12: CAB_SEND}.get(a, {}).get(c, 0.0)
@@ -79,6 +82,8 @@ class FakeDesk:
         self.plays = dict(PLAYS)
         self.writes: list[tuple[str, float]] = []
         self.silent = False  # True: stops sending anything, like a desk that lost its network
+        self.noise: Callable[[], dict[str, Any]] = lambda: {"on": False}  # what the PC is playing into PC music
+        self.dead_speakers: set[str] = set()  # left | right | sub | cab
         self.ignore: set[str] = set()  # keys the desk takes but does nothing with
         self._rng = random.Random(seed)
         self._clients: dict[socket.socket, tuple[str, int] | None] = {}
@@ -186,7 +191,33 @@ class FakeDesk:
         avg, jump = self.plays[c]
         if c in (9, 10):  # hits: loud, then dying away
             return avg + 5 - 16 * ((t * 2) % 1.0)
+        if c in (1, 2, 3) and (t * 0.17 + c * 0.21) % 1.0 > 0.7:  # between lines the mic only hears spill
+            return -43.0 + self._rng.uniform(-2, 2)
         return avg + jump * 0.5 * math.sin(t * (0.7 + c * 0.13)) + self._rng.uniform(-1, 1)
+
+    def room(self, after: dict[int, float]) -> float:
+        """What the measuring mic picks up: the tops, the sub and the bass cab, plus a quiet room."""
+        v, out = self.values, 10 ** -9.0
+
+        def add(side: str, db: float) -> None:
+            nonlocal out
+            if side not in self.dead_speakers:
+                out += 10 ** (db / 10)
+
+        for c, db in after.items():
+            pre = f"line/ch{c}/"
+            if db < -90 or v[pre + "mute"] > 0.5:
+                pass
+            elif v[pre + "lr"] > 0.5:
+                top = db + fader_db(v[pre + "volume"]) + fader_db(v["main/ch1/volume"])
+                if v[pre + "pan"] < 0.9:
+                    add("left", top)
+                if v[pre + "pan"] > 0.1:
+                    add("right", top)
+            for mix, side in ((11, "sub"), (12, "cab")):
+                if db > -90 and v[f"{pre}assign_aux{mix}"] > 0.5 and v[f"aux/ch{mix}/mute"] < 0.5 and v[f"{pre}aux{mix}"] > 0.01:
+                    add(side, db + fader_db(v[f"{pre}aux{mix}"]) + fader_db(v[f"aux/ch{mix}/volume"]))
+        return 10 * math.log10(out)
 
     def _meters(self) -> None:
         t0 = time.monotonic()
@@ -194,8 +225,14 @@ class FakeDesk:
             if self.silent:
                 continue
             t = time.monotonic() - t0
-            vals = [min(65535, round(65535 * 10 ** (self.level(c, t) / 20))) for c in range(1, 33)]
-            pkt = p.packet(b"MS", self._block(b"levl", {(0, 0): vals, (0, 5): vals}))
+            after = {c: self.level(c, t) for c in range(1, 33)}
+            noise = self.noise()
+            if noise["on"]:
+                after |= {c: -30.0 for c in {"left": (23,), "right": (24,)}.get(noise["side"], (23, 24))}
+            raw = after | {MIC: self.room(after)}
+            rows = {(0, stage): [min(65535, round(65535 * 10 ** (lv[c] / 20))) for c in range(1, 33)]
+                    for stage, lv in ((0, raw), (5, after))}
+            pkt = p.packet(b"MS", self._block(b"levl", rows))
             for addr in list(self._clients.values()):
                 if addr:
                     self._udp.sendto(pkt, addr)

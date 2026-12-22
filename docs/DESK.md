@@ -20,5 +20,18 @@ UCNET, not documented by PreSonus. TCP 53000 for control, UDP for meters, desk b
 | `line/chN/assign_aux11`, `12` | into sub / cab: 1 on, 0 muted | **Not yet** |
 | `aux/ch11/mute`, `aux/ch12/mute` | sub / cab mute | **Not yet** |
 | `fxreturn/chN/mute` | reverb, delay | **Not yet** |
+| `main/ch1/volume` | overall level | **Not yet** |
+| `aux/ch11/volume`, `aux/ch12/volume` | sub / cab master | **Not yet** |
+| `line/ch6/aux11`, `aux12` | BASS into sub / cab | **Not yet** |
+| `line/ch23/lr`, `ch24/lr` | PC music into Main, speaker check | **Not yet** |
 
-Also not proven: level accuracy with real signal, 2 hours connected, pulling the network cable.
+## Test list for the real desk, amps off, scene saved first
+1. Look only: finds the desk, right names, meters move, PA shown correctly.
+2. Each "Not yet" row above, one at a time, checked in Universal Control, then undone.
+3. Preset glide on real channels. Grab a fader part way.
+4. Pull the network cable during a soundcheck, plug it back in.
+5. Many fader writes for 10 minutes: does the desk keep the connection?
+6. Does the raw input meter (stage 0) of a muted SPARE follow the mic? Are the meters peak or average?
+7. `line/chN/pan`: is that the key, and is 0 left?
+8. Is a Main / aux master fader's scale the same as a channel's?
+Then with amps on, quietly: calibration, speaker check, a full soundcheck with the band.

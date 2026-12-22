@@ -18,9 +18,16 @@ An app for the gig PC that sets the FOH mix on the StudioLive 24R at soundcheck,
 | Overall level moves | Main, sub and cab together | Main only |
 
 ## Stages
-1. **Done, not yet tried on the desk:** link, Mix screen, PA toggle, presets with mutes, Learn, Undo, STOP, read-only MCP.
-2. Auto faders at soundcheck (both ways), drift, Analyse from desk meters. Limits: 6 dB either way, slow, only channels with signal, stop on a sudden jump.
-3. FOH level with the Sonarworks mic, with a ceiling. Speaker check.
-4. USB audio: true loudness, tone, clarity, EQ and compression suggestions.
+1. **Built:** link, Mix screen, PA toggle, presets with mutes, Learn, Undo, STOP, read-only MCP.
+2. **Built:** automatic soundcheck (both ways), tonight's mix, Analyse from the desk meters.
+3. **Built:** FOH level with the measuring mic and a ceiling, speaker check.
+4. USB audio: true loudness, tone, clarity, EQ and compression suggestions. Adding instruments from the screen.
 
-Before stage 2: sub and bass cab changed from Pre1 to Post once, with levels reset, at a rehearsal.
+None of it has been tried on the real desk yet. See the list at the end of DESK.md.
+
+## Choices made while building stages 2 and 3 (Glen can change any of them)
+- The measuring mic goes into a spare desk channel, not a USB interface. Its level is as good as the calibration: no A-weighting.
+- While the sub and cab are Pre1, BASS is set by its sends to them. Drums in the sub don't follow the DRUMS fader until they are Post.
+- FOH levels are starting numbers: Full band 96 / 100, Acoustic wedding 82 / 90, Outside 99 / 102 dB.
+- A mix learned at another venue doesn't bring its Main level back. Only tonight's does.
+- The speaker check reports. It doesn't trim speakers.
