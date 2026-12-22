@@ -173,6 +173,19 @@ def test_the_desk_repeating_our_own_moves_is_not_a_hand():
     assert not any(p.by_hand for p in b.sc.parts)
 
 
+def test_a_network_stall_is_not_a_hand():
+    """Seen on the real 24R: nothing came back for 2.7 seconds, then all of it."""
+    b = Band()
+    while len(b.moves) < 30:
+        b.play(0.1)
+    late = [m for m in b.moves]
+    b.play(2.7)
+    late += [m for m in b.moves if m not in late]
+    for _, key, raw in late:
+        b.sc.fader_moved(key, round(raw * 65535) / 65535)
+    assert not any(p.by_hand for p in b.sc.parts)
+
+
 def test_putting_a_fader_back_where_it_was_counts_as_a_hand():
     b = Band()
     b.on -= {"chris"}

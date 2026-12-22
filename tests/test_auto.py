@@ -112,6 +112,23 @@ def test_stop_in_the_middle(app, desk):
     assert desk.values["line/ch7/volume"] == pytest.approx(.413, abs=1e-3)
 
 
+def test_network_stall_during_a_soundcheck(app, desk):
+    own(app, desk)
+    mic(app, 93.0)
+    do(app, lambda: app.ask_soundcheck("fly"))
+    app.soundcheck_do("skip", part="acoustic")
+    for _ in range(4):
+        time.sleep(0.8)
+        desk.stall(1.5)
+        time.sleep(1.7)
+    wait(lambda: app.check.state != "running", 40)
+    assert app.check.state == "locked" and not [q.name for q in app.check.parts if q.by_hand], app.message
+    assert "by hand" not in app.message
+    tonight = app.settings.preset["tonight"]["own"]["faders"]
+    time.sleep(1.7)
+    assert all(tonight[k] == pytest.approx(desk.values[k], abs=1e-3) for k in tonight)
+
+
 def test_link_drop_in_the_middle_carries_on(app, desk):
     own(app, desk)
     do(app, lambda: app.ask_soundcheck("fly"))
@@ -127,7 +144,9 @@ def test_hand_on_the_desk_during_soundcheck(app, desk):
     own(app, desk)
     do(app, lambda: app.ask_soundcheck("fly"))
     wait(lambda: app.check.part("jamie_gtr").set_level is not None and app.check.part("jamie_gtr").done, 20)
-    desk.move("line/ch7/volume", .2)
+    for v in (.35, .28, .22, .2):
+        desk.move("line/ch7/volume", v)
+        time.sleep(0.08)
     wait(lambda: app.check.part("jamie_gtr").by_hand)
     app.soundcheck_do("skip", part="acoustic")
     wait(lambda: app.check.state == "locked", 40)

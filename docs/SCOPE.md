@@ -23,7 +23,7 @@ An app for the gig PC that sets the FOH mix on the StudioLive 24R at soundcheck,
 3. **Built:** FOH level with the measuring mic and a ceiling, speaker check.
 4. USB audio: true loudness, tone, clarity, EQ and compression suggestions. Adding instruments from the screen.
 
-None of it has been tried on the real desk yet. See the list at the end of DESK.md.
+Every kind of write has been tried on the real desk. What is left to test is at the end of DESK.md.
 
 ## Choices made while building stages 2 and 3 (Glen can change any of them)
 - The measuring mic goes into a spare desk channel, not a USB interface. Its level is as good as the calibration: no A-weighting.

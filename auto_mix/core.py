@@ -30,13 +30,12 @@ from .desk.link import DeskLink
 from .desk.scale import OFF_DB, fader_db, fader_raw
 from .levels import Levels, power, to_db
 from .settings import PAS, TARGET_MAX, TARGET_MIN, Settings, SettingsError
-from .soundcheck import DOWN_DB, ECHO_S, Overall, Part, Soundcheck
+from .soundcheck import DOWN_DB, Echoes, Overall, Part, Soundcheck
 
 log = logging.getLogger(__name__)
 
 GLIDE_S = 4.0
 GLIDE_HZ = 10
-HAND_RAW = 0.003  # a fader this far (0.1 to 0.3 dB) from anything we just sent was moved by someone
 LEARN_S = 10.0  # seconds of real playing before a part's level is trusted
 PLAN_S = 60.0  # a plan not confirmed in this time is dropped
 ON_TARGET_DB = 1.0
@@ -91,7 +90,7 @@ class AutoMix:
         self._undo: deque[tuple[str, dict[str, float], dict[str, Any]]] = deque(maxlen=20)
         self._lock = threading.RLock()
         self._cancel = threading.Event()
-        self._gliding: dict[str, list[float]] = {}
+        self._gliding: tuple[set[str], Echoes] = (set(), Echoes())
         self._let_go: set[str] = set()
         self._line: float | None = None
         self._pa = "own"
@@ -741,6 +740,8 @@ class AutoMix:
         faders = {k: v + p.offset for p in c.parts for k, v in p.faders.items()}
         if c.overall:
             faders |= {k: v + c.overall.offset for k, v in c.overall.faders.items()}
+        # the desk may still be repeating earlier moves back, so go by what was sent
+        self.link.state.update({k: fader_raw(v) for k, v in faders.items() if abs(fader_db(self.link.get(k)) - v) > 0.01})
         moved = {k: float(state[k]) for k in faders if abs(self.link.get(k) - float(state.get(k, 0.0))) > 0.001}
         if moved:
             self._undo.append(("Soundcheck", moved, settings))
@@ -997,7 +998,7 @@ class AutoMix:
             self.control = False
             self.say(f"Lost the desk part way: {e}. Control is off. Check the desk before playing.")
         finally:
-            self._gliding = {}
+            self._gliding = (set(), Echoes())
             self.busy = ""
 
     def _glide(self, faders: dict[str, float]) -> set[str]:
@@ -1006,7 +1007,8 @@ class AutoMix:
             return set()
         start = {k: self.link.get(k) for k in faders}
         self._let_go = set()
-        self._gliding = {k: [v] for k, v in start.items()}
+        echoes = Echoes()
+        self._gliding = (set(faders), echoes)
         steps = max(1, round(self.glide_s * GLIDE_HZ))
         for n in range(1, steps + 1):
             for k, end in faders.items():
@@ -1015,7 +1017,7 @@ class AutoMix:
                 if k in self._let_go:
                     continue
                 v = start[k] + (end - start[k]) * n / steps
-                self._gliding[k].append(v)
+                echoes.sent(time.monotonic(), k, start[k], v)
                 self.link.write(k, v)
             if self._cancel.wait(self.glide_s / steps):
                 return set(faders)
@@ -1028,9 +1030,8 @@ class AutoMix:
                 self._frames.put_nowait(("hand", key, raw))
             except queue.Full:
                 pass
-        ours = self._gliding.get(key)
-        recent = ours[-round(ECHO_S * GLIDE_HZ):] if ours else []
-        if recent and min(abs(raw - v) for v in recent) > HAND_RAW:
+        keys, echoes = self._gliding
+        if key in keys and not echoes.ours(time.monotonic(), key, raw):
             self._let_go.add(key)
 
     def _check(self, sent: dict[str, float]) -> list[str]:

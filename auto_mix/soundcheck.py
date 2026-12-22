@@ -10,6 +10,7 @@ changes the measurement. The band's 0 line is set once from the instruments, the
 from __future__ import annotations
 
 import math
+import threading
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -27,9 +28,10 @@ RATE_DB_S = 1.0
 CLOSE_DB = 0.5  # don't chase less than this
 LOUDER_DB = 2.0  # already set, but now clearly louder: measure again
 HAND_RAW = 0.003
-# The desk repeats our moves back within this time. Later than that, it's a hand. A hand landing exactly where the fader
-# was less than this ago is taken for an echo, so keep it short: at worst the fader moves back under a dB.
-ECHO_S = 0.8
+# Measured on the 24R (23/12/2026): every move we send comes back exactly and in order, usually within 0.3 s, but once the
+# network stalled for 2.7 s and they all came at once.
+ECHO_S = 6.0
+EXACT_RAW = 0.0001
 FULL_DB, FULL_S = -2.0, 0.5  # this close to full scale for this long is feedback or a fault
 JUMP_DB, JUMP_S = 12.0, 1.0  # a singer's mic this far over their loudest singing for this long
 FOH_UP_S, FOH_DOWN_S = 0.5, 2.0  # dB a second for the overall level
@@ -40,6 +42,43 @@ ORDER = {"drums": 0, "bass": 1, "keys": 2, "gtr": 3, "pad": 4, "other": 5, "vox"
 def _secs(s: float) -> str:
     n = max(1, round(s))
     return f"{n} more second{'' if n == 1 else 's'}"
+
+
+class Echoes:
+    """Tells the desk repeating our own fader moves from someone's hand on the fader.
+
+    Echoes are exact and come in order, so once one is back, anything older can only be a hand.
+    """
+
+    def __init__(self) -> None:
+        self._sent: dict[str, deque[tuple[float, float]]] = {}
+        self._lock = threading.Lock()
+
+    def sent(self, t: float, key: str, was: float, raw: float) -> None:
+        """`was`: where the fader sat before. The desk sends all its faders in one block, so that can still come in late."""
+        with self._lock:
+            q = self._sent.setdefault(key, deque(maxlen=200))
+            if not q or t - q[-1][0] > 0.5:
+                q.append((t, was))
+            q.append((t, raw))
+
+    def ours(self, t: float, key: str, raw: float) -> bool:
+        with self._lock:
+            q = self._sent.get(key)
+            if not q:
+                return False
+            if abs(raw - q[-1][1]) <= HAND_RAW:
+                return True
+            for i, (at, r) in enumerate(q):
+                if t - at <= ECHO_S and abs(raw - r) <= EXACT_RAW:
+                    for _ in range(i):
+                        q.popleft()
+                    return True
+            return False
+
+    def clear(self) -> None:
+        with self._lock:
+            self._sent.clear()
 
 
 @dataclass
@@ -64,7 +103,7 @@ class Part:
     jump_s: float = 0.0
     top: float = -99.0  # loudest second of proper singing
     second: deque[float] = field(default_factory=lambda: deque(maxlen=20))
-    sent: deque[tuple[float, str, float]] = field(default_factory=lambda: deque(maxlen=80))  # time, key, raw
+    sent: Echoes = field(default_factory=Echoes)
 
     @property
     def vocal(self) -> bool:
@@ -104,7 +143,7 @@ class Overall:
     rounds: int = 0
     since: float = 0.0
     note: str = ""
-    sent: deque[tuple[float, str, float]] = field(default_factory=lambda: deque(maxlen=80))  # time, key, raw
+    sent: Echoes = field(default_factory=Echoes)
 
     @property
     def heard(self) -> float:
@@ -233,8 +272,7 @@ class Soundcheck:
 
     def _ours(self, key: str, raw: float, x: Part | Overall) -> bool:
         """The desk repeats our own moves back, sometimes late."""
-        return abs(raw - fader_raw(x.faders[key] + x.offset)) <= HAND_RAW or any(
-            k == key and self.t - t <= ECHO_S and abs(raw - r) <= HAND_RAW for t, k, r in x.sent)
+        return abs(raw - fader_raw(x.faders[key] + x.offset)) <= HAND_RAW or x.sent.ours(self.t, key, raw)
 
     def fader_moved(self, key: str, raw: float) -> None:
         """A fader moved on the desk. If it wasn't us, let go of it."""
@@ -311,10 +349,10 @@ class Soundcheck:
         out = []
         for x in (p, self.overall):
             if x is not None and x.offset > 0:
-                x.offset = 0.0
+                was, x.offset = x.offset, 0.0
                 for k, start in x.faders.items():
                     out.append((k, fader_raw(start)))
-                    x.sent.append((self.t, *out[-1]))
+                    x.sent.sent(self.t, k, fader_raw(start + was), fader_raw(start))
         p.goal = p.offset
         return out
 
@@ -480,20 +518,21 @@ class Soundcheck:
         todo = [p for p in self.active if not p.by_hand and abs(p.goal - p.offset) > 0.01]
         downs = [p for p in todo if p.goal < p.offset]
         for p in downs or todo:
+            was = p.offset
             step = min(RATE_DB_S * dt, abs(p.goal - p.offset))
             p.offset += math.copysign(step, p.goal - p.offset)
             if abs(p.goal - p.offset) < 0.01:
                 p.offset = p.goal
             for k, start in p.faders.items():
                 out.append((k, fader_raw(start + p.offset)))
-                p.sent.append((self.t, *out[-1]))
+                p.sent.sent(self.t, k, fader_raw(start + was), out[-1][1])
         o = self.overall
         if o and o.phase == "move":
-            gap = o.want - o.offset
+            was, gap = o.offset, o.want - o.offset
             o.offset += math.copysign(min((FOH_UP_S if gap > 0 else FOH_DOWN_S) * dt, abs(gap)), gap)
             for k, start in o.faders.items():
                 out.append((k, fader_raw(start + o.offset)))
-                o.sent.append((self.t, *out[-1]))
+                o.sent.sent(self.t, k, fader_raw(start + was), out[-1][1])
             if abs(o.want - o.offset) < 0.01:
                 o.phase, o.since = "settle", self.t
         return out

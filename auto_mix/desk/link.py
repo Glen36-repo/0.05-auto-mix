@@ -28,6 +28,8 @@ QUIET_S = 3.0  # no meters for this long, after they had been coming: the link i
 FORBIDDEN = re.compile(r"preampgain|digitalgain|10db_boost|48v|phantom|/aux(?!1[12]$)\d+$|assign_aux(?!1[12]$)\d+$"
                        r"|^aux/ch(?!1[12]/(?:mute|volume)$)|pan$|permissions|presets|global/|main/(?!ch1/volume$)")
 
+SEND_OR_FADER = re.compile(r"/(volume|aux\d+)$")
+
 
 class WriteRefused(PermissionError):
     pass
@@ -222,7 +224,7 @@ class DeskLink:
                 got = p.value_change(body)
                 if got and not got[0].startswith("permissions/"):
                     self.state[got[0]] = got[1]
-                    if got[0].endswith("/volume") and self.on_fader:
+                    if self.on_fader and SEND_OR_FADER.search(got[0]):
                         self.on_fader(*got)
             elif code == "PS":
                 z = body.find(b"\0")

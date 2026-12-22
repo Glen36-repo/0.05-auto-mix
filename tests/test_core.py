@@ -182,10 +182,28 @@ def test_lets_go_of_a_fader_moved_by_hand(app, desk):
     app.ask_preset("full")
     app.confirm(app.snapshot()["ask"]["token"])
     time.sleep(0.4)
-    desk.move("line/ch1/volume", .9)
+    for v in (.7, .8, .88, .9, .9):  # a hand drags
+        desk.move("line/ch1/volume", v)
+        time.sleep(0.08)
     wait(lambda: not app.busy)
     assert desk.values["line/ch1/volume"] == pytest.approx(.9) and desk.values["line/ch2/volume"] == pytest.approx(.694, abs=1e-3)
     assert "moved by hand" in app.message
+
+
+def test_a_network_stall_during_a_glide_is_not_a_hand(app, desk):
+    do(app, app.ask_learn)
+    app.set_control(True)
+    app.glide_s = 2.0
+    for c in (1, 9):
+        desk.move(f"line/ch{c}/volume", .1)
+    wait(lambda: app.link.get("line/ch9/volume") < .11)
+    app.ask_preset("full")
+    app.confirm(app.snapshot()["ask"]["token"])
+    time.sleep(0.4)
+    desk.stall(1.2)
+    wait(lambda: not app.busy, 8)
+    assert "by hand" not in app.message and desk.values["line/ch1/volume"] == pytest.approx(.672, abs=1e-3)
+    assert desk.values["line/ch10/volume"] == pytest.approx(.463, abs=1e-3)
 
 
 def test_stop_halts_a_glide_and_undo_still_works(app, desk):

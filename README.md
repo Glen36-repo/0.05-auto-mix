@@ -2,7 +2,7 @@
 
 Sets the band's FOH mix on a PreSonus StudioLive 24R at soundcheck, to targets learned from a mix we like. Then it leaves it alone.
 
-**Tried on a pretend desk only so far. Before a gig: test it on the real 24R with the amps off.**
+**Every kind of desk change has been tried on the real 24R with the amps off. A soundcheck with the band hasn't, so don't rely on it at a gig yet.**
 
 ## Install
 Run `0.05-AUTO-MIX-Setup-x.y.z.exe` (on GitHub: Actions > Windows installer > newest run > auto-mix-installer). It isn't signed, so Windows may warn: More info > Run anyway. Leave the firewall box ticked, or the desk's meters won't arrive. "0.05 AUTO MIX (pretend desk)" in the Start menu needs no mixer.

@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import math
+import queue
 import random
+import re
 import socket
 import struct
 import threading
@@ -81,6 +83,9 @@ class FakeDesk:
         self.playing, self.chunked = playing, chunked
         self.plays = dict(PLAYS)
         self.writes: list[tuple[str, float]] = []
+        self.lag = 0.1  # the real desk repeats every change back, to the sender too, about this late
+        self._quiet_until = 0.0
+        self._out: queue.Queue[tuple[float, bytes]] = queue.Queue()
         self.silent = False  # True: stops sending anything, like a desk that lost its network
         self.noise: Callable[[], dict[str, Any]] = lambda: {"on": False}  # what the PC is playing into PC music
         self.dead_speakers: set[str] = set()  # left | right | sub | cab
@@ -94,7 +99,7 @@ class FakeDesk:
         self._udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
     def start(self) -> FakeDesk:
-        for f in (self._accept, self._meters):
+        for f in (self._accept, self._meters, self._deliver):
             threading.Thread(target=f, daemon=True).start()
         return self
 
@@ -114,7 +119,11 @@ class FakeDesk:
     def move(self, key: str, value: float) -> None:
         """Someone changes the desk by hand (Universal Control)."""
         self.values[key] = value
-        self._tell(key, value, None)
+        self._tell(key, value)
+
+    def stall(self, seconds: float) -> None:
+        """The network hiccups: nothing the desk says arrives for a while, then it all does."""
+        self._quiet_until = time.monotonic() + seconds
 
     # ------------------------------------------------------------------
 
@@ -141,8 +150,9 @@ class FakeDesk:
                         self.writes.append(got)
                         if got[0] in self.ignore:
                             continue
-                        self.values[got[0]] = got[1]
-                        self._tell(*got, c)
+                        for key in self._linked(got[0]):
+                            self.values[key] = got[1]
+                            self._tell(key, got[1])
         except OSError:
             pass
         finally:
@@ -160,17 +170,35 @@ class FakeDesk:
             part = z[o:o + step]
             c.sendall(p.packet(b"CK", b"\0" * 4 + struct.pack("<III", o, len(z), len(part)) + part))
 
-    def _tell(self, key: str, value: float, but: socket.socket | None) -> None:
+    def _linked(self, key: str) -> list[str]:
+        """A linked stereo pair moves together, whichever side is written."""
+        m = re.fullmatch(r"line/ch(\d+)/(volume|mute|lr|assign_aux\d+|aux\d+)", key)
+        if not m or self.values[f"line/ch{m[1]}/link"] < 0.5:
+            return [key]
+        c = int(m[1])
+        return [key, f"line/ch{c + 1 if c % 2 else c - 1}/{m[2]}"]
+
+    def _tell(self, key: str, value: float) -> None:
         if self.silent:
             return
-        if key.startswith("line/") and key.endswith("/volume"):  # the real desk sends fader moves as one block
-            vals = [round(self.values[f"line/ch{c}/volume"] * 65535) for c in range(1, 33)]
-            pkt, but = p.packet(b"MS", self._block(b"fdrs", {(0, 0): vals})), None
+        if key.endswith("/volume"):  # fader moves come as one block with every fader in it
+            rows = {(src, 0): [round(self.values[f"{name}/ch{c}/volume"] * 65535) for c in range(1, n + 1)]
+                    for src, name, n in ((0, "line", 32), (2, "fxreturn", 4), (4, "aux", 16), (7, "main", 1))}
+            pkt = p.packet(b"MS", self._block(b"fdrs", rows))
         else:
             pkt = p.set_value(key, value)
-        with self._lock:
-            for c in self._clients:
-                if c is not but:
+        self._out.put((time.monotonic() + self.lag, pkt))
+
+    def _deliver(self) -> None:
+        while not self._stop.is_set():
+            try:
+                due, pkt = self._out.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            while (left := max(due, self._quiet_until) - time.monotonic()) > 0 and not self._stop.wait(min(left, 0.05)):
+                pass
+            with self._lock:
+                for c in self._clients:
                     try:
                         c.sendall(pkt)
                     except OSError:

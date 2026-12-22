@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (23/12/2026)
+- Fixed: a short network stall could make the app think someone had grabbed every fader, and let go of them. Found on the real 24R.
+- A hand on a send to the sub or bass cab is now noticed too.
+- Every kind of desk change the app makes has now been tried on the real 24R, amps off.
+
 ## 0.2.0 (22/12/2026)
 Stages 2 and 3. Tested on the pretend desk only, not yet on the real 24R.
 - Automatic soundcheck, on the fly or step by step. Skip, redo, lock, Undo, stops by itself on feedback.

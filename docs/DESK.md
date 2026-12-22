@@ -14,25 +14,32 @@ UCNET, not documented by PreSonus. TCP 53000 for control, UDP for meters, desk b
 1 Stew, 2 Chris, 3 Jamie, 4 SPARE, 5 SPARE 2, 6 BASS, 7 Jamie gtr, 8 Chris gtr, 9+10 drums, 11 acoustic, 12 stomp, 13 sample pad, 23+24 PC music. Mix 11 sub, mix 12 Bass Cab, all other mixes are monitors. FX returns 1 short plate, 2 delay, 3 long plate.
 
 ## Keys used
-| Key | Meaning | Written on the real desk? |
-|---|---|---|
-| `line/chN/volume`, `mute`, `lr` | fader, mute, into Main | Yes, on SPARE |
-| `line/chN/assign_aux11`, `12` | into sub / cab: 1 on, 0 muted | **Not yet** |
-| `aux/ch11/mute`, `aux/ch12/mute` | sub / cab mute | **Not yet** |
-| `fxreturn/chN/mute` | reverb, delay | **Not yet** |
-| `main/ch1/volume` | overall level | **Not yet** |
-| `aux/ch11/volume`, `aux/ch12/volume` | sub / cab master | **Not yet** |
-| `line/ch6/aux11`, `aux12` | BASS into sub / cab | **Not yet** |
-| `line/ch23/lr`, `ch24/lr` | PC music into Main, speaker check | **Not yet** |
+All written on the real desk, checked with a second connection and put back (22 and 23/12/2026, amps off). 35 of 35 steps passed on 23/12, and none of the 19,777 settings differed afterwards.
 
-## Test list for the real desk, amps off, scene saved first
-1. Look only: finds the desk, right names, meters move, PA shown correctly.
-2. Each "Not yet" row above, one at a time, checked in Universal Control, then undone.
-3. Preset glide on real channels. Grab a fader part way.
-4. Pull the network cable during a soundcheck, plug it back in.
-5. Many fader writes for 10 minutes: does the desk keep the connection?
-6. Does the raw input meter (stage 0) of a muted SPARE follow the mic? Are the meters peak or average?
-7. `line/chN/pan`: is that the key, and is 0 left?
-8. When the app moves a fader, does the desk send back exactly the same value, and how soon? (`HAND_RAW`, `ECHO_S`)
-9. Is a Main / aux master fader's scale the same as a channel's?
+| Key | Meaning |
+|---|---|
+| `line/chN/volume`, `mute`, `lr` | fader, mute, into Main |
+| `line/chN/assign_aux11`, `12` | into sub / cab: 1 on, 0 muted |
+| `line/ch6/aux11`, `aux12` | BASS into sub / cab |
+| `aux/ch11`, `12` `/mute`, `/volume` | sub / cab mute and master |
+| `fxreturn/chN/mute` | reverb, delay |
+| `main/ch1/volume` | overall level |
+| `line/chN/pan` | 0 to 1. JAMIE GTR is 0, CHRIS GTR is 1 (read only) |
+
+## How it behaves (23/12/2026)
+- A linked pair moves together, whichever side is written: DRUMS 9+10, PC music 23+24.
+- It repeats every change back to everyone, us included, exactly and in order. Usually 40 to 300 ms later. Once, in 80 seconds of moving, nothing came for 2.7 s and then all of it did.
+- Faders come back as one block holding every fader, so a block can still show another fader's old position.
+- 8 faders at 10 moves a second each, for 4 s at a time: no trouble, no dropped connection.
+- The app found it by itself at 192.168.1.232 and followed it through all of this with no drops.
+
+## SPARE, before the FOH mic goes in
+Its sends are up in mixes 2 spare, 3 Glen IEM, 5 CAL, 7 C mon and 9 J Mon. Turn them down first; the app won't use the mic until then. Gain was at zero, 48V on. PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes there: in-ears out.
+
+## Still to test
+1. Through the app itself: PA toggle, a preset glide on real channels, grab a fader part way.
+2. Pull the network cable during a soundcheck, plug it back in.
+3. 2 hours connected. Many fader writes for 10 minutes.
+4. With signal: are the meters peak or average, and does a muted SPARE still show the mic on its raw meter?
+5. Is a Main / aux master fader's scale the same as a channel's?
 Then with amps on, quietly: calibration, speaker check, a full soundcheck with the band.

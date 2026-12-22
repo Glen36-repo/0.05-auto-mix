@@ -23,4 +23,4 @@ Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Sc
 - Part levels are measured before the fader, so moving a fader never changes the measurement.
 - BASS on our PA is set by its sends to 11 and 12 while those are Pre1, by its channel fader once they are Post.
 - The desk's address changes. Find it by broadcast.
-- The desk repeats our own fader moves back; `_fader_moved` tells those from a hand on the fader.
+- The desk repeats our own fader moves back, exactly and in order, but sometimes seconds late. `Echoes` in `soundcheck.py` tells those from a hand on the fader. The pretend desk does the same (`lag`, `stall`).
