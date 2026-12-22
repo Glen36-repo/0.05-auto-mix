@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 GLIDE_S = 4.0
 GLIDE_HZ = 10
-HAND_RAW = 0.006  # a fader this far (about 0.25 dB) from anything we sent was moved by someone
+HAND_RAW = 0.003  # a fader this far (0.1 to 0.3 dB) from anything we just sent was moved by someone
 LEARN_S = 10.0  # seconds of real playing before a part's level is trusted
 PLAN_S = 60.0  # a plan not confirmed in this time is dropped
 ON_TARGET_DB = 1.0

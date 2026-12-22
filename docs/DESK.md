@@ -33,5 +33,6 @@ UCNET, not documented by PreSonus. TCP 53000 for control, UDP for meters, desk b
 5. Many fader writes for 10 minutes: does the desk keep the connection?
 6. Does the raw input meter (stage 0) of a muted SPARE follow the mic? Are the meters peak or average?
 7. `line/chN/pan`: is that the key, and is 0 left?
-8. Is a Main / aux master fader's scale the same as a channel's?
+8. When the app moves a fader, does the desk send back exactly the same value, and how soon? (`HAND_RAW`, `ECHO_S`)
+9. Is a Main / aux master fader's scale the same as a channel's?
 Then with amps on, quietly: calibration, speaker check, a full soundcheck with the band.

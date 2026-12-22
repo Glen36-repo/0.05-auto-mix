@@ -26,7 +26,7 @@ DOWN_DB = -60.0  # a fader lower than this is off: nothing to work from
 RATE_DB_S = 1.0
 CLOSE_DB = 0.5  # don't chase less than this
 LOUDER_DB = 2.0  # already set, but now clearly louder: measure again
-HAND_RAW = 0.006
+HAND_RAW = 0.003
 # The desk repeats our moves back within this time. Later than that, it's a hand. A hand landing exactly where the fader
 # was less than this ago is taken for an echo, so keep it short: at worst the fader moves back under a dB.
 ECHO_S = 0.8
