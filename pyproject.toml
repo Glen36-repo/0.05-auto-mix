@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "auto-mix"
+dynamic = ["version"]  # from auto_mix/__init__.py
+description = "0.05 AUTO MIX: sets the band's FOH mix on a StudioLive 24R at soundcheck"
+requires-python = ">=3.12"
+dependencies = []  # the app itself needs only Python
+
+[project.optional-dependencies]
+claude = ["mcp>=2.3"]
+desktop = ["pywebview>=5"]  # its own window (WebView2 on Windows); without it the app opens in the browser
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+
+[project.scripts]
+auto-mix = "auto_mix.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "auto_mix.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["auto_mix*"]
+
+[tool.setuptools.package-data]
+auto_mix = ["web/static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = true

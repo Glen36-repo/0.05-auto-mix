@@ -1,0 +1,202 @@
+"""A pretend StudioLive 24R for tests and for trying the app without the desk.
+
+Speaks the real protocol: sends its state, streams meters over UDP, takes changes and tells the other clients.
+The starting values are the band's desk as read on 22/12/2026 (names, faders, routing); the band "plays" on the meters.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import socket
+import struct
+import threading
+import time
+import zlib
+from typing import Any
+
+from . import protocol as p
+
+NAMES = {1: "Stew 25a", 2: "CHRIS", 3: "JAMIE", 4: "SPARE", 5: "SPARE 2", 6: "BASS", 7: "JAMIE GTR", 8: "CHRIS GTR", 9: "DRUMS",
+         10: "DRUMS", 11: "ACOUSTIC", 12: "STOMP", 13: "SAMPLE PAD", 21: "Lead", 22: "Bass vox", 23: "aux", 24: "AUX"}
+VOLUME = {1: .672, 2: .694, 3: .721, 4: .0077, 6: 0.0, 7: .413, 8: .399, 9: .463, 10: .463, 11: .492, 12: .311, 13: .607,
+          23: .771, 24: .771}
+SUB_SEND = {6: .5296, 8: .0729, 9: .5759, 10: .5759, 23: .7891, 24: .7891}
+CAB_SEND = {6: .8118}
+# after-processing level each part plays at (dBFS, average) and how jumpy it is
+PLAYS = {1: (-22, 4), 2: (-24, 5), 3: (-23, 7), 6: (-17, 2), 7: (-16, 2), 8: (-15.5, 2), 9: (-21, 6), 10: (-21, 6)}
+
+
+def start_values() -> dict[str, Any]:
+    s: dict[str, Any] = {"global/mixer_name": "StudioLive 24R", "global/mixer_version": "3.4.0.111374", "global/auxmutemode": 0.0,
+                         "permissions/access_code": "1234", "main/ch1/volume": .3992, "main/ch1/mute": 0.0}
+    for c in range(1, 33):
+        pre = f"line/ch{c}/"
+        s |= {pre + "username": NAMES.get(c, f"Ch. {c}"), pre + "volume": VOLUME.get(c, 0.0), pre + "lr": 1.0, pre + "48v": 0.0,
+              pre + "mute": 1.0 if c > 12 and c not in (23, 24) or c == 12 else 0.0, pre + "link": float(c in (9, 10, 23, 24)),
+              pre + "preampgain": .2}
+        for a in range(1, 17):
+            s[pre + f"assign_aux{a}"] = 1.0
+            s[pre + f"aux{a}"] = {11: SUB_SEND, 12: CAB_SEND}.get(a, {}).get(c, 0.0)
+    for a in range(1, 17):
+        s |= {f"aux/ch{a}/username": {11: "sub", 12: "Bass Cab", 3: "Glen IEM"}.get(a, f"Aux {a}"),
+              f"aux/ch{a}/mute": float(a in (11, 12)),
+              f"aux/ch{a}/volume": {11: .5472, 12: .4104}.get(a, .7), f"aux/ch{a}/auxpremode": 0.0}
+    for r, v in enumerate((.4847, .4456, .2811, .2889), 1):
+        s |= {f"fxreturn/ch{r}/username": f"FX Ret {'ABCD'[r - 1]}",
+              f"fxreturn/ch{r}/volume": v, f"fxreturn/ch{r}/mute": float(r == 4)}
+    return s
+
+
+def _ub(v: Any) -> bytes:
+    def text(t: str) -> bytes:
+        b = t.encode()
+        return b"i" + bytes([len(b)]) + b
+
+    if isinstance(v, dict):
+        return b"{" + b"".join(text(k) + _ub(x) for k, x in v.items()) + b"}"
+    if isinstance(v, str):
+        return b"S" + text(v)
+    return b"d" + struct.pack(">f", float(v))
+
+
+def _tree(flat: dict[str, Any]) -> dict[str, Any]:
+    root: dict[str, Any] = {"id": "Synchronize", "children": {}}
+    for key, v in flat.items():
+        *path, leaf = key.split("/")
+        node = root
+        for part in path:
+            node = node.setdefault("children", {}).setdefault(part, {})
+        node.setdefault("values", {})[leaf] = v
+    return root
+
+
+class FakeDesk:
+    def __init__(self, *, playing: bool = True, chunked: bool = True, seed: int = 5) -> None:
+        self.values = start_values()
+        self.playing, self.chunked = playing, chunked
+        self.plays = dict(PLAYS)
+        self.writes: list[tuple[str, float]] = []
+        self.silent = False  # True: stops sending anything, like a desk that lost its network
+        self.ignore: set[str] = set()  # keys the desk takes but does nothing with
+        self._rng = random.Random(seed)
+        self._clients: dict[socket.socket, tuple[str, int] | None] = {}
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._srv = socket.create_server(("127.0.0.1", 0))
+        self.port = self._srv.getsockname()[1]
+        self._udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+    def start(self) -> FakeDesk:
+        for f in (self._accept, self._meters):
+            threading.Thread(target=f, daemon=True).start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._srv.close()
+        self.drop_all()
+
+    def drop_all(self) -> None:
+        with self._lock:
+            for c in list(self._clients):
+                try:
+                    c.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def move(self, key: str, value: float) -> None:
+        """Someone changes the desk by hand (Universal Control)."""
+        self.values[key] = value
+        self._tell(key, value, None)
+
+    # ------------------------------------------------------------------
+
+    def _accept(self) -> None:
+        while not self._stop.is_set():
+            try:
+                c, _ = self._srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._client, args=(c,), daemon=True).start()
+
+    def _client(self, c: socket.socket) -> None:
+        split = p.Splitter()
+        with self._lock:
+            self._clients[c] = None
+        try:
+            while data := c.recv(65536):
+                for code, body in split.feed(data):
+                    if code == "JM" and json.loads(body[4:]).get("id") == "Subscribe":
+                        self._send_state(c)
+                    elif code == "UM":
+                        self._clients[c] = (c.getpeername()[0], struct.unpack_from("<H", body)[0])
+                    elif code == "PV" and (got := p.value_change(body)):
+                        self.writes.append(got)
+                        if got[0] in self.ignore:
+                            continue
+                        self.values[got[0]] = got[1]
+                        self._tell(*got, c)
+        except OSError:
+            pass
+        finally:
+            with self._lock:
+                self._clients.pop(c, None)
+            c.close()
+
+    def _send_state(self, c: socket.socket) -> None:
+        z = zlib.compress(_ub(_tree(self.values)))
+        if not self.chunked:
+            c.sendall(p.packet(b"ZB", b"\0" * 4 + z))
+            return
+        step = 3000
+        for o in range(0, len(z), step):
+            part = z[o:o + step]
+            c.sendall(p.packet(b"CK", b"\0" * 4 + struct.pack("<III", o, len(z), len(part)) + part))
+
+    def _tell(self, key: str, value: float, but: socket.socket | None) -> None:
+        if self.silent:
+            return
+        if key.startswith("line/") and key.endswith("/volume"):  # the real desk sends fader moves as one block
+            vals = [round(self.values[f"line/ch{c}/volume"] * 65535) for c in range(1, 33)]
+            pkt, but = p.packet(b"MS", self._block(b"fdrs", {(0, 0): vals})), None
+        else:
+            pkt = p.set_value(key, value)
+        with self._lock:
+            for c in self._clients:
+                if c is not but:
+                    try:
+                        c.sendall(pkt)
+                    except OSError:
+                        pass
+
+    @staticmethod
+    def _block(kind: bytes, rows: dict[tuple[int, int], list[int]]) -> bytes:
+        vals = [v for r in rows.values() for v in r]
+        out, off = kind + b"\0\0" + struct.pack("<H", len(vals)) + struct.pack(f"<{len(vals)}H", *vals) + bytes([len(rows)]), 0
+        for (src, stage), r in rows.items():
+            out += struct.pack("<BBHH", src, stage, off, len(r))
+            off += len(r)
+        return out
+
+    def level(self, c: int, t: float) -> float:
+        if not self.playing or c not in self.plays:
+            return -96.0
+        avg, jump = self.plays[c]
+        if c in (9, 10):  # hits: loud, then dying away
+            return avg + 5 - 16 * ((t * 2) % 1.0)
+        return avg + jump * 0.5 * math.sin(t * (0.7 + c * 0.13)) + self._rng.uniform(-1, 1)
+
+    def _meters(self) -> None:
+        t0 = time.monotonic()
+        while not self._stop.wait(0.05):
+            if self.silent:
+                continue
+            t = time.monotonic() - t0
+            vals = [min(65535, round(65535 * 10 ** (self.level(c, t) / 20))) for c in range(1, 33)]
+            pkt = p.packet(b"MS", self._block(b"levl", {(0, 0): vals, (0, 5): vals}))
+            for addr in list(self._clients.values()):
+                if addr:
+                    self._udp.sendto(pkt, addr)
+

@@ -1,0 +1,121 @@
+"""The app's own web server: the screen, live updates and the actions. This PC only."""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from ..core import AutoMix, Refused
+from ..desk.link import WriteRefused
+
+log = logging.getLogger(__name__)
+STATIC = Path(__file__).parent / "static"
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+HEADER = "X-Auto-Mix"  # a page on another site can't send this, so it can't press our buttons
+UPDATE_S = 0.2
+
+
+def actions(app: AutoMix) -> dict[str, Any]:
+    return {
+        "control": lambda b: app.set_control(bool(b["on"])),
+        "pa": lambda b: app.ask_pa(str(b["pa"])),
+        "preset": lambda b: app.ask_preset(str(b["id"])),
+        "mute": lambda b: app.flip_mute(str(b["id"])),
+        "target": lambda b: app.set_target(str(b["id"]), float(b["db"])),
+        "learn": lambda b: app.ask_learn(),
+        "save_as": lambda b: app.save_as(str(b["name"])),
+        "confirm": lambda b: app.confirm(str(b["token"])),
+        "cancel": lambda b: app.cancel(),
+        "undo": lambda b: app.undo(),
+        "stop": lambda b: app.stop(),
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    app: AutoMix
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        log.debug(format, *args)
+
+    def _local(self) -> bool:
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        if host in ("127.0.0.1", "localhost"):
+            return True
+        self._send(403, b"This app only answers on this PC.", "text/plain")
+        return False
+
+    def _send(self, code: int, body: bytes, kind: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", f"{kind}; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, code: int, obj: Any) -> None:
+        self._send(code, json.dumps(obj).encode(), "application/json")
+
+    def do_GET(self) -> None:
+        if not self._local():
+            return
+        path = self.path.split("?")[0]
+        if path == "/api/state":
+            return self._json(200, self.app.snapshot())
+        if path == "/api/log":
+            return self._json(200, [{"at": t, "text": x} for t, x in self.app.events])
+        if path == "/api/events":
+            return self._stream()
+        file = (STATIC / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
+        if not file.is_relative_to(STATIC.resolve()) or not file.is_file():
+            return self._send(404, b"Not found", "text/plain")
+        self._send(200, file.read_bytes(), TYPES.get(file.suffix, "application/octet-stream"))
+
+    def _stream(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            while True:
+                self.wfile.write(b"data: " + json.dumps(self.app.snapshot()).encode() + b"\n\n")
+                self.wfile.flush()
+                time.sleep(UPDATE_S)
+        except OSError:
+            pass
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(min(length, 65536))
+        if not self._local():
+            return
+        if self.headers.get(HEADER) != "1":
+            return self._json(403, {"error": "Not from the app's own screen."})
+        act = actions(self.app).get(self.path.removeprefix("/api/do/"))
+        if act is None:
+            return self._json(404, {"error": "No such action."})
+        try:
+            act(json.loads(raw or b"{}"))
+        except (Refused, WriteRefused) as e:
+            return self._json(409, {"error": str(e)})
+        except (KeyError, TypeError, ValueError) as e:
+            return self._json(400, {"error": f"Bad request: {e}"})
+        except OSError as e:
+            return self._json(409, {"error": f"The desk didn't answer: {e}"})
+        self._json(200, self.app.snapshot())
+
+
+def serve(app: AutoMix, port: int) -> ThreadingHTTPServer:
+    handler = type("AppHandler", (Handler,), {"app": app})
+    srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, name="web", daemon=True).start()
+    return srv

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>0.05 AUTO MIX</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <div class="logo"><b>0.05</b><span>AUTO MIX</span></div>
+  <div class="toggle" role="group" aria-label="Which PA" id="pa"></div>
+  <nav aria-label="Screens">
+    <span class="tab on" aria-current="page">Mix</span>
+    <span class="tab" title="Coming in stage 2">Soundcheck</span>
+    <span class="tab" title="Coming in stage 2">Analyse</span>
+  </nav>
+  <span class="grow"></span>
+  <span id="link" role="status"></span>
+  <button id="control" type="button"></button>
+</header>
+<div id="lost" role="alert" hidden></div>
+<div class="presets"><span>Preset</span><div id="presets" role="group" aria-label="Presets"></div>
+  <button id="saveas" type="button" class="dashed">Save as new</button><span class="grow"></span><span id="note"></span></div>
+<main>
+  <section id="strips" aria-label="Target faders, 0 is the whole band without vocals"></section>
+  <section class="foh" aria-label="Front of house">
+    <div class="row"><h2>Front of house</h2><small id="paname"></small></div>
+    <div id="fohs"></div>
+    <div id="extras" role="group" aria-label="Effects and music mutes"></div>
+    <div class="row"><span>Bass goes to</span><b id="bassto"></b></div>
+    <div class="row"><span>Measured at mic</span><b>Stage 3</b></div>
+  </section>
+</main>
+<footer>
+  <button class="auto" type="button" disabled title="Coming in stage 2">AUTO</button>
+  <button id="learn" type="button">Learn</button>
+  <button id="undo" type="button">Undo</button>
+  <span id="msg" role="status" aria-live="polite"></span>
+  <button id="stop" type="button">STOP</button>
+</footer>
+<dialog id="ask"><h2></h2><ul class="lines"></ul><ul class="warns"></ul>
+  <div class="row"><button type="button" id="no">Cancel</button><button type="button" id="yes" class="go">Do it</button></div></dialog>
+<dialog id="name"><form method="dialog"><h2>Save as new preset</h2><p>Copies the targets, mutes and learned mix.</p>
+  <label>Name <input id="newname" maxlength="30" autocomplete="off"></label>
+  <div class="row"><button value="no" formnovalidate>Cancel</button><button value="yes" class="go">Save</button></div></form></dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
