@@ -33,13 +33,14 @@ All written on the real desk, checked with a second connection and put back (22 
 - 8 faders at 10 moves a second each, for 4 s at a time: no trouble, no dropped connection.
 - The app found it by itself at 192.168.1.232 and followed it through all of this with no drops.
 
+- Through app 0.2.1 (23/12/2026): PA toggle both ways, Learn, preset glide, Undo, and letting go of STEW when a second connection pulled it down part way. All passed. A finger on a real fader hasn't been seen yet, but the desk can't tell the difference.
+
 ## SPARE, before the FOH mic goes in
 Its sends are up in mixes 2 spare, 3 Glen IEM, 5 CAL, 7 C mon and 9 J Mon. Turn them down first; the app won't use the mic until then. Gain was at zero, 48V on. PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes there: in-ears out.
 
 ## Still to test
-1. Through the app itself: PA toggle, a preset glide on real channels, grab a fader part way.
-2. Pull the network cable during a soundcheck, plug it back in.
-3. 2 hours connected. Many fader writes for 10 minutes.
-4. With signal: are the meters peak or average, and does a muted SPARE still show the mic on its raw meter?
-5. Is a Main / aux master fader's scale the same as a channel's?
+1. Pull the network cable during a soundcheck, plug it back in.
+2. 2 hours connected. Many fader writes for 10 minutes.
+3. With signal: are the meters peak or average, and does a muted SPARE still show the mic on its raw meter?
+4. Is a Main / aux master fader's scale the same as a channel's?
 Then with amps on, quietly: calibration, speaker check, a full soundcheck with the band.
