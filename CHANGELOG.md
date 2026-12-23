@@ -7,6 +7,7 @@
   - Check crossover: whether the sub cancels the left top or the bass cab.
 - The speaker check always says how far apart the tops are, and warns from 2 dB instead of 3.
 - Tune PA plays the sub and bass cab's noise on one PC music channel, so they don't read 3 dB high.
+- Tune PA waits out a gap in the desk's meters of up to 3 seconds instead of giving up.
 - The desk's gain reduction meters are kept, ready to work out which one is Main's. Nothing shows them yet.
 - Pretend desk only so far.
 

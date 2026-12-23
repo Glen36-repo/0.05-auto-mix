@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 
@@ -99,6 +100,7 @@ def room(app, desk, monkeypatch):
     stop.set()
 
 
+
 def measure(app, *who):
     app.tune_do("measure", speakers=list(who), page="me")
     ask = app.snapshot()["ask"]
@@ -157,6 +159,26 @@ def test_linked_left_and_right_get_one_answer(room, desk):
     measure(room, "left", "right")
     v = room.snapshot()["tune"]
     assert v["together"] and row(room, "left")["gains"] == row(room, "right")["gains"]
+
+
+def test_a_gap_in_the_meters_is_waited_out(room, desk):
+    """Wi-Fi drops a moment of meters now and then."""
+    stop = threading.Event()
+
+    def gaps():
+        while not stop.wait(1.5):
+            desk.silent = True
+            time.sleep(0.5)
+            desk.silent = False
+
+    threading.Thread(target=gaps, daemon=True).start()
+    try:
+        measure(room, "sub")
+    finally:
+        stop.set()
+        time.sleep(0.6)
+        desk.silent = False
+    assert "Place 1 done" in room.message, room.message
 
 
 def test_stop_puts_the_band_back(room, desk):

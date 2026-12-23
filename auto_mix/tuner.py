@@ -28,6 +28,7 @@ SOURCES = 22  # `source` is a place in a list of Main L, Main R, 16 mixes, 4 sub
 SETTLE_S = 0.35
 LOW_S, HIGH_S = 2.0, 0.8  # how long each band is measured, under and over 100 Hz: low noise is lumpier
 ACK_S = 2.0
+GAP_S = 3.0  # the longest gap in the meters worth waiting out
 TOO_HOT_DB = -6.0
 MAX_POSITIONS = 6
 FLAT = "Flat"
@@ -224,10 +225,13 @@ class Tuner:
         self.app.tap = tap
         try:
             self._wait(sec)
+            end = time.monotonic() + GAP_S  # Wi-Fi can lose a moment of meters: listen a bit longer to make up for it
+            while len(tap) < max(3, int(sec * 10)):
+                if time.monotonic() > end:
+                    raise Stopped("The desk's meters stopped. Try again.")
+                self._wait(0.03)
         finally:
             self.app.tap = None
-        if len(tap) < 3:
-            raise Stopped("The desk's meters stopped. Try again.")
         sent = [to_db(sum(power(x) for x in c.values())) for _, _, c in tap]
         return speakers.average([m for _, m, _ in tap]), speakers.average(sent)
 

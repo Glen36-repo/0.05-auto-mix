@@ -62,6 +62,7 @@ def test_match_usual_and_undo(room, desk):  # noqa: F811
         app.tune_do("match")
     measure(app, "left", "right", "sub")
     v = view(app)
+    assert v["sides"], app.message
     assert abs(v["sides"]["all"]) < 2 and v["low"][0]["id"] == "sub" and v["low"][0]["want"] is None
     with pytest.raises(Refused, match="No usual"):
         app.tune_do("match")

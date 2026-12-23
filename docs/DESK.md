@@ -29,6 +29,9 @@ All written on the real desk, checked with a second connection and put back (22 
 ### Gain reduction (not decoded yet)
 Comes as `MS` / `redu`, about 20 a second, same layout as `levl`. PreSonus doesn't document it and neither open project decodes it. `/api/reduction` on the running app gives the latest as it came, next to the levels. To find Main's: PC music on, Main compressor on, pull the threshold down in Universal Control and see which value follows its meter.
 
+### Output delay and Main compressor (read from the desk's settings 23/12, never written)
+`main/ch1/busdelay`, `aux/ch11/busdelay`, `aux/ch12/busdelay`: all 0. Scale unknown. No output has a polarity key, only channels do. `main/ch1/comp/`: `on` 1, `threshold` 0.695, `ratio` 0, `attack` 1, `release` 1, `makeup` 0.1, and `reduction` 1.0 (perhaps gain reduction, 1 = none). `main/ch1/limit/`: on, threshold 0.595.
+
 ### GEQs (read from the desk's settings, not written on the real desk yet)
 `geq/chN/gain1` to `gain31` (0.5 = 0 dB, taken to be 15 dB either way), `on`, `source`. By their sources: 1 and 2 are Main left and right, 3 is mix 11 (sub), 4 is mix 12 (cab). 1 and 2 were on, the rest off, all flat. `ston` is 1 on all of them, which may mean they are linked in pairs. Tune PA works out which GEQ is on which speaker, and what is linked, by dipping a band.
 
