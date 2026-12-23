@@ -26,6 +26,9 @@ All written on the real desk, checked with a second connection and put back (22 
 | `main/ch1/volume` | overall level |
 | `line/chN/pan` | 0 to 1. JAMIE GTR is 0, CHRIS GTR is 1 (read only) |
 
+### GEQs (read from the desk's settings, not written on the real desk yet)
+`geq/chN/gain1` to `gain31` (0.5 = 0 dB, taken to be 15 dB either way), `on`, `source`. By their sources: 1 and 2 are Main left and right, 3 is mix 11 (sub), 4 is mix 12 (cab). 1 and 2 were on, the rest off, all flat. `ston` is 1 on all of them, which may mean they are linked in pairs. Tune PA works out which GEQ is on which speaker, and what is linked, by dipping a band.
+
 ## How it behaves (23/12/2026)
 - A linked pair moves together, whichever side is written: DRUMS 9+10, PC music 23+24.
 - It repeats every change back to everyone, us included, exactly and in order. Usually 40 to 300 ms later. Once, in 80 seconds of moving, nothing came for 2.7 s and then all of it did.
@@ -52,4 +55,6 @@ PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes 
 1. Pull the network cable during a soundcheck, plug it back in.
 2. 2 hours connected. Many fader writes for 10 minutes.
 3. Is a Main / aux master fader's scale the same as a channel's?
-Then with amps on, quietly: calibration, speaker check, a full soundcheck with the band.
+4. GEQ writes: the scale, and whether 1 and 2, and 3 and 4, are linked.
+
+Then with amps on, quietly: calibration, speaker check, Tune PA, a full soundcheck with the band.

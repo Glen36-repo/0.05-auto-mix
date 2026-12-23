@@ -43,6 +43,8 @@ def actions(app: AutoMix) -> dict[str, Any]:
         "level": lambda b: app.set_level(float(b["level"]), float(b["ceiling"])),
         "speakers": lambda b: app.ask_speakers(str(b["page"])),
         "speakers_usual": lambda b: app.speakers_usual(),
+        "tune": lambda b: app.tune_do(**b),
+        "noise_playing": lambda b: setattr(app.tuner, "ack", max(app.tuner.ack, int(b["n"]))),
         "undo": lambda b: app.undo(),
         "stop": lambda b: app.stop(),
     }
@@ -108,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(min(length, 65536))
+        raw = self.rfile.read(min(length, 262144))
         if not self._local():
             return
         if self.headers.get(HEADER) != "1":

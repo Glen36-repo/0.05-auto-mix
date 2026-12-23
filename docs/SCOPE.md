@@ -21,7 +21,8 @@ An app for the gig PC that sets the FOH mix on the StudioLive 24R at soundcheck,
 1. **Built:** link, Mix screen, PA toggle, presets with mutes, Learn, Undo, STOP, read-only MCP.
 2. **Built:** automatic soundcheck (both ways), tonight's mix, Analyse from the desk meters.
 3. **Built:** FOH level with the measuring mic and a ceiling, speaker check.
-4. USB audio: true loudness, tone, clarity, EQ and compression suggestions. Adding instruments from the screen.
+4. **Built, not tried on the desk yet:** Tune PA, which measures each speaker with noise and sets its GEQ (Glen, 23/12/2026).
+5. USB audio: true loudness, tone, clarity, EQ and compression suggestions. Adding instruments from the screen.
 
 Every kind of write has been tried on the real desk. What is left to test is at the end of DESK.md.
 
@@ -31,3 +32,4 @@ Every kind of write has been tried on the real desk. What is left to test is at 
 - FOH levels are starting numbers: Full band 96 / 100, Acoustic wedding 82 / 90, Outside 99 / 102 dB.
 - A mix learned at another venue doesn't bring its Main level back. Only tonight's does.
 - The speaker check reports. It doesn't trim speakers.
+- Tune PA aims for a usual live curve, warm at the bottom and gently falling at the top, not flat.

@@ -3,15 +3,15 @@
 Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Scope: `docs/SCOPE.md`. Desk facts: `docs/DESK.md`.
 
 ## Rules that must not be loosened
-- Never write preamp gain, 48V, monitor mixes (every aux except 11 and 12), EQ, compression, pan or any mute on Main. `FORBIDDEN` in `desk/link.py` is the backstop; `AutoMix.allowed` is the short list. A new kind of write needs Glen's OK, a pretend-desk test, then a test on the real desk with amps off.
-- Starts View only. PA, preset, soundcheck and speaker check are shown and confirmed first. STOP always works.
+- Never write preamp gain, 48V, monitor mixes (every aux except 11 and 12), channel or Main EQ, compression, pan or any mute on Main. The GEQs on our own speakers are the one exception (Glen, 23/12/2026): bands and on / off only, only from Tune PA. What it suggests is 6 dB down and 3 dB up at most. `FORBIDDEN` in `desk/link.py` is the backstop; `AutoMix.allowed` is the short list. A new kind of write needs Glen's OK, a pretend-desk test, then a test on the real desk with amps off.
+- Starts View only. PA, preset, soundcheck, speaker check and Tune PA are shown and confirmed first. STOP always works.
 - Faders move by themselves only while a soundcheck runs: 6 dB either way at most. After it locks, nothing does. No live vocal riding.
 - Quieter things first, faders next, louder things last.
 - Never store or log the desk's access code (`permissions/`).
 - MCP is read-only until Glen says otherwise.
 
 ## Layout
-`desk/protocol.py` packets, `desk/link.py` live connection, `desk/scale.py` measured fader scale, `desk/sim.py` pretend 24R, `levels.py` loudness average, `settings.py` band and presets, `soundcheck.py` the automatic soundcheck (no network, no clock: test it with made-up bands), `analyse.py`, `speakers.py`, `core.py` joins it all to the desk, `web/` screen, `mcp_server.py` Claude, `installer/` Windows setup file (`try.ps1` installs and uses it on GitHub's Windows machine).
+`desk/protocol.py` packets, `desk/link.py` live connection, `desk/scale.py` measured fader scale, `desk/sim.py` pretend 24R, `levels.py` loudness average, `settings.py` band and presets, `soundcheck.py` the automatic soundcheck (no network, no clock: test it with made-up bands), `analyse.py`, `speakers.py`, `tune.py` GEQ sums only, `tuner.py` measures and sets them, `core.py` joins it all to the desk, `web/` screen, `mcp_server.py` Claude, `installer/` Windows setup file (`try.ps1` installs and uses it on GitHub's Windows machine).
 
 ## Checks
 `ruff check auto_mix tests && mypy auto_mix && python -m pytest -q`. The app needs only the standard library; keep it that way. No build step for the screen.
@@ -22,5 +22,7 @@ Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Sc
 - The 0 line is the band's loudness divided by the same parts' targets, so it's right whoever has been heard. Don't use a plain sum: faders would chase it.
 - Part levels are measured before the fader, so moving a fader never changes the measurement.
 - BASS on our PA is set by its sends to 11 and 12 while those are Pre1, by its channel fader once they are Post.
+- Tune PA's noise is played by the open window, not the app: `noise.js` says `noise_playing` once a band is sounding, and `tuner.py` waits for it.
+- Undo puts settings back too. Anything saved for keeps (venue GEQs, mic) has to be left out of that, in `AutoMix.undo`.
 - The desk's address changes. Find it by broadcast.
 - The desk repeats our own fader moves back, exactly and in order, but sometimes seconds late. `Echoes` in `soundcheck.py` tells those from a hand on the fader. The pretend desk does the same (`lag`, `stall`).

@@ -54,6 +54,11 @@ def build(port: int = DEFAULT_PORT) -> Any:
         return {"analysis": _get("/api/state", port)["analysis"]}
 
     @mcp.tool()
+    def get_tune() -> dict[str, Any]:
+        """Tune PA: each speaker's measured curve, target and GEQ (31 bands, dB), before and after, and the saved venues."""
+        return {"tune": _get("/api/state", port)["tune"]}
+
+    @mcp.tool()
     def get_log() -> list[dict[str, Any]]:
         """What the app did since it started, oldest first. `at` is seconds since 1970."""
         return _get("/api/log", port)

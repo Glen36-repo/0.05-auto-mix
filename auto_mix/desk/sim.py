@@ -19,6 +19,7 @@ import zlib
 from collections.abc import Callable
 from typing import Any
 
+from ..tune import BANDS
 from . import protocol as p
 from .scale import fader_db
 
@@ -51,6 +52,9 @@ def start_values() -> dict[str, Any]:
     for r, v in enumerate((.4847, .4456, .2811, .2889), 1):
         s |= {f"fxreturn/ch{r}/username": f"FX Ret {'ABCD'[r - 1]}",
               f"fxreturn/ch{r}/volume": v, f"fxreturn/ch{r}/mute": float(r == 4)}
+    for n, source in enumerate((1, 2, 13, 14, 15, 16, 17, 18), 1):
+        s |= {f"geq/ch{n}/source": source / 22, f"geq/ch{n}/on": float(n < 3), f"geq/ch{n}/ston": 1.0}
+        s |= {f"geq/ch{n}/gain{i}": 0.5 for i in range(1, 32)}
     return s
 
 
@@ -92,6 +96,7 @@ class FakeDesk:
         self._out: queue.Queue[tuple[float, bytes]] = queue.Queue()
         self.silent = False  # True: stops sending anything, like a desk that lost its network
         self.noise: Callable[[], dict[str, Any]] = lambda: {"on": False}  # what the PC is playing into PC music
+        self.geq_pairs: list[tuple[int, int]] = []  # GEQs that copy each other
         self.dead_speakers: set[str] = set()  # left | right | sub | cab
         self.ignore: set[str] = set()  # keys the desk takes but does nothing with
         self._rng = random.Random(seed)
@@ -174,8 +179,26 @@ class FakeDesk:
             part = z[o:o + step]
             c.sendall(p.packet(b"CK", b"\0" * 4 + struct.pack("<III", o, len(z), len(part)) + part))
 
+    def speaker(self, side: str, f: float) -> float:
+        """How a pretend speaker colours one band, with its GEQ."""
+        bump = {"left": (160, 6.0), "right": (3150, 5.0), "sub": (63, 5.0), "cab": (200, 4.0)}[side]
+        low = {"left": 55, "right": 55, "sub": 28, "cab": 40}[side]
+        high = {"left": 15000, "right": 15000, "sub": 180, "cab": 5000}[side]
+        db = bump[1] * math.exp(-((math.log2(f / bump[0]) / 0.5) ** 2))
+        db -= 14 * max(0, math.log2(low / f)) + 14 * max(0, math.log2(f / high))
+        src = {"left": 1, "right": 2, "sub": 13, "cab": 14}[side]
+        n = next(n for n in range(1, 9) if round(self.values[f"geq/ch{n}/source"] * 22) == src)
+        if self.values[f"geq/ch{n}/on"] < 0.5:
+            return db
+        i = BANDS.index(f) + 1
+        g = {j: (self.values.get(f"geq/ch{n}/gain{j}", 0.5) - 0.5) * 30 for j in (i - 1, i, i + 1)}
+        return db + g[i] + 0.2 * (g[i - 1] + g[i + 1])
+
     def _linked(self, key: str) -> list[str]:
         """A linked stereo pair moves together, whichever side is written."""
+        if m := re.fullmatch(r"geq/ch(\d+)/(gain\d+|on)", key):
+            twins = [b if a == int(m[1]) else a for a, b in self.geq_pairs if int(m[1]) in (a, b)]
+            return [key] + [f"geq/ch{t}/{m[2]}" for t in twins]
         m = re.fullmatch(r"line/ch(\d+)/(volume|mute|lr|assign_aux\d+|aux\d+)", key)
         if not m or self.values[f"line/ch{m[1]}/link"] < 0.5:
             return [key]
@@ -229,12 +252,14 @@ class FakeDesk:
 
     def room(self, after: dict[int, float]) -> float:
         """What the measuring mic picks up: the tops, the sub and the bass cab, plus a quiet room."""
-        v, out = self.values, 10 ** -9.0
+        v, out = self.values, 10 ** -7.5
+        noise = self.noise()
+        band = noise.get("band", 0) if noise["on"] else 0
 
         def add(side: str, db: float) -> None:
             nonlocal out
             if side not in self.dead_speakers:
-                out += 10 ** (db / 10)
+                out += 10 ** ((db + (self.speaker(side, band) if band else 0.0)) / 10)
 
         for c, db in after.items():
             pre = f"line/ch{c}/"

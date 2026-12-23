@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (23/12/2026)
+- **Tune PA**: noise through one speaker at a time, one narrow band at a time, heard by the FOH mic in a few places. Shows the curve and the GEQ to fix it. Sets it, checks it, and Undo puts the old one back. Tested on the pretend desk only so far.
+- GEQs can be saved for each venue. Flat is always there.
+- The mic's calibration file can be loaded.
+- The app may now also write the GEQs on our own speakers: the 31 bands and on / off. No other EQ.
+- Fixed: Undo no longer forgets the FOH mic if it was set up after the change being undone.
+
 ## 0.2.3 (23/12/2026)
 - Live meters on every strip, and on MAIN, SUB and BASS CAB. The small arrow shows where the part sits in the mix, which the bar used to show.
 - The PC stays awake while the app is open. Asleep, it drops the desk.

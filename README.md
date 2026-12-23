@@ -2,7 +2,7 @@
 
 Sets the band's FOH mix on a PreSonus StudioLive 24R at soundcheck, to targets learned from a mix we like. Then it leaves it alone.
 
-**Every kind of desk change has been tried on the real 24R with the amps off. A soundcheck with the band hasn't, so don't rely on it at a gig yet.**
+**Every kind of desk change except Tune PA's GEQs has been tried on the real 24R with the amps off. A soundcheck with the band hasn't, so don't rely on it at a gig yet.**
 
 ## Install
 Run `0.05-AUTO-MIX-Setup-x.y.z.exe` (on GitHub: Actions > Windows installer > newest run > auto-mix-installer). It isn't signed, so Windows may warn: More info > Run anyway. Leave the firewall box ticked, or the desk's meters won't arrive. "0.05 AUTO MIX (pretend desk)" in the Start menu needs no mixer.
@@ -27,6 +27,17 @@ Run `0.05-AUTO-MIX-Setup-x.y.z.exe` (on GitHub: Actions > Windows installer > ne
 ### FOH mic
 The measuring mic is on channel 22, REF MIC, with 48V on. Any spare channel from 1 to 24 will do. Keep it muted in every mix; the app checks. Press **Set up mic**, pick the channel, play music at gig level, and type what a sound level meter next to it reads.
 
+### Tune PA
+Do this in an empty, quiet room, before the soundcheck. In-ears out, band off stage.
+1. Turn PC music up as for the speaker check. Mic at ear height where the crowd stands.
+2. **Measure place 1**. Under 2 and a half minutes for all four speakers. The band is muted while it runs, then everything goes back.
+3. Move the mic a metre or two and measure again. Three places or more: one spot is mostly that spot.
+4. **Set the GEQs**. It shows what will change first. Cuts go to 6 dB and boosts to 3 dB, holes are left alone, and the tops are never boosted in the bass.
+5. Leave the mic there and press **Check it**. Then save it with the venue's name.
+
+It first dips one band to prove which GEQ is on which speaker. It can't fix an echoey or boomy room.
+The calibration file that came with the mic is optional. It makes the top end more accurate.
+
 ### Speaker check
 Noise out of the left top, right top, sub and bass cab, one at a time, through PC music. Says what is dead, or different from usual. It doesn't change any speaker level.
 
@@ -34,9 +45,9 @@ Noise out of the left top, right top, sub and bass cab, one at a time, through P
 Looks back over the last 5 minutes: each singer's level and how even they are, and left against right guitar. Fix or Keep each one. Tone and clarity come later, with USB audio.
 
 ## What it never touches
-Preamp gain, 48V, monitor mixes, EQ, compression, and any channel that isn't in its list.
+Preamp gain, 48V, monitor mixes, channel and Main EQ, compression, and any channel that isn't in its list.
 
 ## Claude
-Tick the box in the installer. Claude can read the mix, soundcheck and analysis, but can't change anything. The app has to be running.
+Tick the box in the installer. Claude can read the mix, soundcheck, analysis and PA tuning, but can't change anything. The app has to be running.
 
 Presets, settings, backups and log: `%LOCALAPPDATA%\0.05 AUTO MIX`. Uninstalling leaves them.

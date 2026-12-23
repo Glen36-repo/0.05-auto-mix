@@ -31,6 +31,8 @@ from .desk.scale import OFF_DB, fader_db, fader_raw, meter_db
 from .levels import Levels, power, to_db
 from .settings import PAS, TARGET_MAX, TARGET_MIN, Settings, SettingsError
 from .soundcheck import DOWN_DB, Echoes, Overall, Part, Soundcheck
+from .tune import parse_mic_file
+from .tuner import Tuner
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +99,8 @@ class AutoMix:
         self.check: Soundcheck | None = None
         self._check_before: tuple[dict[str, float], dict[str, Any]] | None = None
         self.analysis: dict[str, Any] | None = None
-        self.noise: dict[str, Any] = {"on": False, "side": "both", "page": ""}  # the screen that asked plays it
+        # the screen that asked plays it. band: 0 is all of them, else one third-octave band in Hz
+        self.noise: dict[str, Any] = {"on": False, "side": "both", "page": "", "band": 0, "n": 0}
         self.speakers: dict[str, Any] | None = None
         self._frames: queue.Queue[tuple[Any, ...]] = queue.Queue(maxsize=400)
         self._history: deque[tuple[float, dict[str, float]]] = deque()
@@ -105,6 +108,8 @@ class AutoMix:
         self._n = 0
         self._live: deque[tuple[float, dict[int, float], dict[tuple[int, int], tuple[int, ...]]]] = deque(maxlen=8)
         self._down = threading.Event()
+        self.tap: list[tuple[float, float, dict[int, float]]] | None = None  # while measuring: time, mic, PC music levels
+        self.tuner = Tuner(self)
 
     def start(self) -> None:
         threading.Thread(target=self._listen, name="listener", daemon=True).start()
@@ -133,7 +138,7 @@ class AutoMix:
         # what feeds the sub and bass cab from a part that only plays through them
         ok |= {f"line/ch{c}/aux{m['mix']}" for p in s.parts if p.get("sub_only") for c in p["channels"] for m in s.low_mixes}
         ok |= {f"line/ch{c}/lr" for c in self._noise_channels()}  # speaker check
-        return key in ok
+        return key in ok or self.tuner.may_write(key)
 
     def _noise_channels(self) -> list[int]:
         return next((x.get("channels", []) for x in self.settings.extras if x["id"] == self.settings.d["noise_from"]), [])
@@ -517,11 +522,14 @@ class AutoMix:
                 raise Refused("The desk isn't connected.")
             self._idle()
             what, old, settings = self._undo.pop()
-            plan = Plan("", done=f"Undone: {what}")
+            plan = Plan("", done=f"Undone: {what.split('. ')[0].rstrip('.')}.")
 
             def back() -> None:
-                self.settings.d = settings
+                # what was saved since isn't part of the change: a venue's GEQs and the mic stay
+                self.settings.d = settings | {k: self.settings.d[k] for k in ("tunes", "mic")}
                 self.settings.save()
+                if any(k.startswith("geq/") for k in old):
+                    self.tuner.undone()
 
             plan.then = back
             for k, v in old.items():
@@ -531,7 +539,7 @@ class AutoMix:
                 if self._is_fader(k):
                     plan.faders[k] = v
                 else:
-                    quieter = v > 0.5 if k.endswith("/mute") else v < 0.5
+                    quieter = v > 0.5 if k.endswith("/mute") else v < now if k.startswith("geq/") else v < 0.5
                     (plan.off if quieter else plan.on)[k] = v
             self._apply(plan, None)
 
@@ -541,6 +549,9 @@ class AutoMix:
         """From the link's thread, 20 times a second. Hands over and gets out of the way."""
         self.levels.add(t, after)
         self._live.append((t, after, self.link.meter_level))
+        if self.tap is not None:
+            mic = self.settings.d["mic"]["channel"]
+            self.tap.append((t, raw.get(mic, -120.0), {c: after.get(c, -120.0) for c in self._noise_channels()}))
         try:
             self._frames.put_nowait(("levels", t, after, raw))
         except queue.Full:
@@ -644,7 +655,7 @@ class AutoMix:
         with self._lock:
             self._idle()
             old = self.settings.d["mic"]
-            self.settings.d["mic"] = {"channel": channel, "offset": None, "gain": None, "at": None}
+            self.settings.d["mic"] = {"channel": channel, "offset": None, "gain": None, "at": None, "cal": old.get("cal")}
             try:
                 self.settings.save()
             except SettingsError as e:
@@ -879,14 +890,43 @@ class AutoMix:
                 raise Refused("Someone is playing. The speaker check needs a quiet room.")
             plan = Plan("Start the speaker check?", go="Start", done="Speaker check running. Quiet please.")
             plan.lines = ["About 20 seconds of noise, one speaker at a time", "PC music goes back to how it was afterwards"]
-            mixes = [a for a in range(1, 33) if a not in {m["mix"] for m in self.settings.low_mixes}
-                     and any(self.link.get(f"line/ch{c}/aux{a}") > 0.01 and self.link.get(f"line/ch{c}/assign_aux{a}") > 0.5
-                             for c in chans)]
-            if mixes:
-                names = [str(self.link.state.get(f"aux/ch{a}/username") or f"mix {a}") for a in mixes]
-                plan.warnings.append(f"The noise also goes to: {', '.join(names)}. In-ears out first.")
+            if mixes := self.noise_goes_to():
+                plan.warnings.append(f"The noise also goes to: {', '.join(mixes)}. In-ears out first.")
             plan.then = lambda: self._start_speakers(page)
             self._plan = plan
+
+    def noise_goes_to(self) -> list[str]:
+        """Monitor mixes the PC's sound is turned up in."""
+        chans = self._noise_channels()
+        mixes = [a for a in range(1, 33) if a not in {m["mix"] for m in self.settings.low_mixes}
+                 and any(self.link.get(f"line/ch{c}/aux{a}") > 0.01 and self.link.get(f"line/ch{c}/assign_aux{a}") > 0.5
+                         for c in chans)]
+        return [str(self.link.state.get(f"aux/ch{a}/username") or f"mix {a}") for a in mixes]
+
+    def tune_do(self, what: str, **a: Any) -> None:
+        t = self.tuner
+        with self._lock:
+            if what == "measure":
+                t.ask_measure(list(a["speakers"]), str(a["page"]))
+            elif what == "apply":
+                t.ask_apply()
+            elif what == "again":
+                self._idle()
+                t.clear()
+                self.say("Start again: place 1. The GEQs haven't changed.")
+            elif what == "save":
+                t.save(str(a["name"]))
+            elif what == "load":
+                t.ask_load(str(a["name"]))
+            elif what == "forget":
+                t.forget(str(a["name"]))
+            elif what == "mic_file":
+                self._idle()
+                self.settings.d["mic"]["cal"] = parse_mic_file(str(a["text"])) if a["text"] else None
+                self.settings.save()
+                self.say("Mic calibration file loaded." if a["text"] else "Mic calibration file removed.")
+            else:
+                raise Refused("No such button.")
 
     def _start_speakers(self, page: str) -> None:
         self._cancel.clear()
@@ -933,7 +973,7 @@ class AutoMix:
                 s["running"] = o["name"]
                 for k in o["on"]:
                     self.link.write(k, 1.0)
-                self.noise = {"on": True, "side": o["side"], "page": page}
+                self.noise = {"on": True, "side": o["side"], "page": page, "band": 0, "n": self.noise["n"] + 1}
                 ok = wait(3.5)
                 level = self._mic_raw(2.0) or -120.0
                 desk_hears = any(self.levels.playing([c]) for c in chans)
@@ -1001,9 +1041,11 @@ class AutoMix:
         try:
             if before is not None and plan.writes:
                 self._undo.append((plan.done, old, before))
+            pace = 0.01 if len(plan.writes) > 20 else 0.0  # a whole GEQ is a lot at once
             for k, v in plan.off.items():
                 self.link.write(k, v)
                 sent[k] = v
+                time.sleep(pace)
             held = self._glide(plan.faders)
             sent |= {k: v for k, v in plan.faders.items() if k not in held}
             if self._cancel.is_set():
@@ -1013,6 +1055,7 @@ class AutoMix:
                     return
                 self.link.write(k, v)
                 sent[k] = v
+                time.sleep(pace)
             with self._lock:
                 plan.then()
             wrong = self._check(sent)
@@ -1135,6 +1178,7 @@ class AutoMix:
                         "db": None if level is None else round(level, 1), "raw": self._mic_raw(1.0), "calibrated_at": mic["at"],
                         "over": level is not None and level > preset["ceiling"]},
                 "soundcheck": self.check.view() if self.check else None, "analysis": self.analysis,
+                "tune": self.tuner.view() if known else None,
                 "speakers": self.speakers, "has_usual": bool(s.d["speakers_usual"]), "noise": self.noise,
                 "ask": {"token": plan.token, "title": plan.title, "lines": plan.lines, "warnings": plan.warnings,
                         "moves_desk": bool(plan.writes), "go": plan.go or ("Do it" if plan.writes else "Save")} if plan else None,

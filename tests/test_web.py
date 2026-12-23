@@ -47,7 +47,7 @@ def test_claude_reads_but_has_no_way_to_change_anything(url, desk):
 
     server = build(int(url.rsplit(":", 1)[1]))
     names = {t.name for t in asyncio.run(server.list_tools())}
-    assert names == {"get_status", "get_mix", "list_presets", "get_log", "get_soundcheck", "get_analysis"}
+    assert names == {"get_status", "get_mix", "list_presets", "get_log", "get_soundcheck", "get_analysis", "get_tune"}
     assert "STEW" in str(asyncio.run(server.call_tool("get_mix", {})))
     assert desk.writes == []
 
