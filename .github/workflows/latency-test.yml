@@ -1,0 +1,23 @@
+name: Latency test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths: ["tools/latency/**", ".github/workflows/latency-test.yml"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and try it against the pretend driver
+        shell: bash
+        env:
+          CXX: g++
+          OUT: out
+        run: tools/latency/try.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latency-test
+          path: tools/latency/out/latency-test.exe
