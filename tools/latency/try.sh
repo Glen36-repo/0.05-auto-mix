@@ -15,6 +15,7 @@ use() {
     "${W[@]}" $RUN reg add "HKLM\\SOFTWARE\\ASIO\\PreSonus Fake" /v CLSID /d "$id" /f >/dev/null
     "${W[@]}" $RUN reg add "HKCR\\CLSID\\$id\\InprocServer32" /ve /d "$("${W[@]}" $PATHW "$O/$1")" /f >/dev/null
 }
+"${W[@]}" $RUN "$O/latency-test.exe" --help || echo "won't run: $?"
 bad=0
 check() {  # name, text that must be there, then VAR=x ... -- arguments
     name=$1 want=$2; shift 2; vars=()
