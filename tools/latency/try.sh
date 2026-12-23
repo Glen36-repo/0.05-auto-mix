@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 O=${OUT:-/tmp/lt}; mkdir -p "$O"
 W=(env -i "PATH=$PATH" "HOME=$HOME" "WINEPREFIX=${WINEPREFIX:-/tmp/lt-wine}" WINEDEBUG=-all)  # wine falls over on a very full environment
 RUN=wine PATHW="winepath -w"
-if [ "$OS" = Windows_NT ]; then W=(env) RUN= PATHW="cygpath -w"; export MSYS_NO_PATHCONV=1; fi
+if [ "$OS" = Windows_NT ]; then W=(env) RUN= PATHW="cygpath -aw"; export MSYS_NO_PATHCONV=1; fi
 CC="${CXX:-x86_64-w64-mingw32-g++} -O2 -std=c++17 -static -s"
 $CC -Wall -Wextra latency.cpp -o "$O/latency-test.exe" -lole32 -luuid -ladvapi32
 $CC -Wall -Wextra -shared fake_asio.cpp -o "$O/fake.dll" -lole32 -luuid
