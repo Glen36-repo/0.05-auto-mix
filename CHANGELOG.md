@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 (23/12/2026)
+- **Match the speakers** (Tune PA page), worked out from the same measurement:
+  - Right against left, overall and for the lows, mids and highs.
+  - Sub and bass cab against the tops. Save as usual on a night that sounds right, then Set sub and cab level matches any venue to it: 6 dB down or 3 dB up at a time, on their masters.
+  - Check crossover: whether the sub cancels the left top or the bass cab.
+- The speaker check always says how far apart the tops are, and warns from 2 dB instead of 3.
+- Tune PA plays the sub and bass cab's noise on one PC music channel, so they don't read 3 dB high.
+- The desk's gain reduction meters are kept, ready to work out which one is Main's. Nothing shows them yet.
+- Pretend desk only so far.
+
 ## 0.3.0 (23/12/2026)
 - **Tune PA**: noise through one speaker at a time, one narrow band at a time, heard by the FOH mic in a few places. Shows the curve and the GEQ to fix it. Sets it, checks it, and Undo puts the old one back. Tested on the pretend desk only so far.
 - GEQs can be saved for each venue. Flat is always there.

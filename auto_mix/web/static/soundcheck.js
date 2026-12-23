@@ -18,7 +18,7 @@ function build(root) {
   right.append(need, facts, cards, foh); body.append(steps, right);
   const idle = el('section', 'idle');
   const speakers = el('div', 'panel'), mic = el('div', 'panel');
-  speakers.append(el('h2', '', 'Speaker check'), el('p', '', 'Noise out of one speaker at a time, heard by the FOH mic. 0.05 FOH only, in a quiet room.'), el('ul', 'spk'), el('p', 'warn'), el('div', 'row'));
+  speakers.append(el('h2', '', 'Speaker check'), el('p', '', 'Noise out of one speaker at a time, heard by the FOH mic. 0.05 FOH only, in a quiet room.'), el('ul', 'spk'), el('p', 'gap quiet'), el('p', 'warn'), el('div', 'row'));
   $('.row', speakers).append(btn('Check speakers', () => act('speakers', { page })), btn('Save as usual', () => act('speakers_usual')));
   mic.append(el('h2', '', 'FOH mic'), el('p'), el('div', 'row'));
   $('.row', mic).append(btn('Set up mic', () => document.dispatchEvent(new Event('open-mic'))));
@@ -89,7 +89,7 @@ export function drawSoundcheck(root, d, shown, message, bad) {
   if (!on) {
     const s = d.speakers, busy = d.busy === 'speaker check';
     $('.spk', ui.speakers).replaceChildren(...(s?.results ?? []).map((r) => { const li = el('li', 'r-' + r.state.replace(' ', '-')); li.append(el('b', '', r.name), el('span', '', { ok: 'Good', odd: r.note, 'not heard': 'Not heard. ' + r.note, skipped: r.note }[r.state])); return li; }), ...(busy && s.running ? [el('li', 'r-now', s.running + '\u2026')] : []));
-    const w = $('.warn', ui.speakers); put(w, s?.note ?? ''); w.hidden = !s?.note;
+    const w = $('.warn', ui.speakers), gap = $('.gap', ui.speakers); put(w, s?.note ?? ''); put(gap, s?.gap ?? ''); gap.hidden = !s?.gap || s.note?.startsWith(s.gap); w.hidden = !s?.note;
     const [go, save] = $('.row', ui.speakers).children; go.disabled = !live || !!d.busy; save.hidden = !(s?.measured && Object.keys(s.measured).length);
     put(save, d.has_usual ? 'Replace usual' : 'Save as usual');
     put($('p', ui.mic), d.mic.problem || (d.mic.db === null ? 'Ready.' : `Ready. ${d.mic.db.toFixed(1)} dB now.`));

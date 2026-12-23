@@ -26,6 +26,9 @@ All written on the real desk, checked with a second connection and put back (22 
 | `main/ch1/volume` | overall level |
 | `line/chN/pan` | 0 to 1. JAMIE GTR is 0, CHRIS GTR is 1 (read only) |
 
+### Gain reduction (not decoded yet)
+Comes as `MS` / `redu`, about 20 a second, same layout as `levl`. PreSonus doesn't document it and neither open project decodes it. `/api/reduction` on the running app gives the latest as it came, next to the levels. To find Main's: PC music on, Main compressor on, pull the threshold down in Universal Control and see which value follows its meter.
+
 ### GEQs (read from the desk's settings, not written on the real desk yet)
 `geq/chN/gain1` to `gain31` (0.5 = 0 dB, taken to be 15 dB either way), `on`, `source`. By their sources: 1 and 2 are Main left and right, 3 is mix 11 (sub), 4 is mix 12 (cab). 1 and 2 were on, the rest off, all flat. `ston` is 1 on all of them, which may mean they are linked in pairs. Tune PA works out which GEQ is on which speaker, and what is linked, by dipping a band.
 
@@ -56,5 +59,6 @@ PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes 
 2. 2 hours connected. Many fader writes for 10 minutes.
 3. Is a Main / aux master fader's scale the same as a channel's?
 4. GEQ writes: the scale, and whether 1 and 2, and 3 and 4, are linked.
+5. Gain reduction: which value is Main's compressor, and its scale.
 
-Then with amps on, quietly: calibration, speaker check, Tune PA, a full soundcheck with the band.
+Then with amps on, quietly: calibration, speaker check, Tune PA, matching, a full soundcheck with the band.

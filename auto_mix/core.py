@@ -29,6 +29,7 @@ from .analyse import analyse
 from .desk.link import DeskLink
 from .desk.scale import OFF_DB, fader_db, fader_raw, meter_db
 from .levels import Levels, power, to_db
+from .match import SIDE_DB
 from .settings import PAS, TARGET_MAX, TARGET_MIN, Settings, SettingsError
 from .soundcheck import DOWN_DB, Echoes, Overall, Part, Soundcheck
 from .tune import parse_mic_file
@@ -526,7 +527,7 @@ class AutoMix:
 
             def back() -> None:
                 # what was saved since isn't part of the change: a venue's GEQs and the mic stay
-                self.settings.d = settings | {k: self.settings.d[k] for k in ("tunes", "mic")}
+                self.settings.d = settings | {k: self.settings.d[k] for k in ("tunes", "mic", "match_usual", "speakers_usual")}
                 self.settings.save()
                 if any(k.startswith("geq/") for k in old):
                     self.tuner.undone()
@@ -910,6 +911,12 @@ class AutoMix:
                 t.ask_measure(list(a["speakers"]), str(a["page"]))
             elif what == "apply":
                 t.ask_apply()
+            elif what == "match":
+                t.ask_match()
+            elif what == "usual":
+                t.save_usual()
+            elif what == "cross":
+                t.ask_cross(str(a["page"]))
             elif what == "again":
                 self._idle()
                 t.clear()
@@ -931,7 +938,7 @@ class AutoMix:
     def _start_speakers(self, page: str) -> None:
         self._cancel.clear()
         self.busy = "speaker check"
-        self.speakers = {"at": time.time(), "results": [], "running": "Listening to the quiet room", "note": ""}
+        self.speakers = {"at": time.time(), "results": [], "running": "Listening to the quiet room", "note": "", "gap": ""}
         threading.Thread(target=self._speaker_work, args=(page,), name="speakers", daemon=True).start()
 
     def _speaker_work(self, page: str) -> None:
@@ -1004,9 +1011,11 @@ class AutoMix:
                 if row["state"] == "ok" and d is not None and abs(d) >= speakers.ODD_DB:
                     row |= {"state": "odd", "note": f"{abs(d):.0f} dB {'louder' if d > 0 else 'quieter'} than usual"}
             gap = measured["left"] - measured["right"] if {"left", "right"} <= set(measured) else 0.0
-            if finished and abs(gap) >= 3.0:
+            if finished and {"left", "right"} <= set(measured):
                 quiet = "Left" if gap < 0 else "Right"
-                s["note"] = f"{quiet} top is {abs(gap):.0f} dB quieter than the other. Is the mic in the middle?"
+                s["gap"] = f"{quiet} top is {abs(gap):.1f} dB quieter than the other." if abs(gap) >= 0.3 else "Tops are level."
+                if abs(gap) >= SIDE_DB:
+                    s["note"] = s["note"] or s["gap"] + " Is the mic in the middle?"
             s |= {"running": "", "measured": measured if finished else {}}
             self.busy = ""
             self.say(s["note"] or "Speaker check finished.")

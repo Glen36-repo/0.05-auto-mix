@@ -11,7 +11,7 @@ Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Sc
 - MCP is read-only until Glen says otherwise.
 
 ## Layout
-`desk/protocol.py` packets, `desk/link.py` live connection, `desk/scale.py` measured fader scale, `desk/sim.py` pretend 24R, `levels.py` loudness average, `settings.py` band and presets, `soundcheck.py` the automatic soundcheck (no network, no clock: test it with made-up bands), `analyse.py`, `speakers.py`, `tune.py` GEQ sums only, `tuner.py` measures and sets them, `core.py` joins it all to the desk, `web/` screen, `mcp_server.py` Claude, `installer/` Windows setup file (`try.ps1` installs and uses it on GitHub's Windows machine).
+`desk/protocol.py` packets, `desk/link.py` live connection, `desk/scale.py` measured fader scale, `desk/sim.py` pretend 24R, `levels.py` loudness average, `settings.py` band and presets, `soundcheck.py` the automatic soundcheck (no network, no clock: test it with made-up bands), `analyse.py`, `speakers.py`, `tune.py` GEQ sums only, `tuner.py` measures and sets them, `match.py` left / right, sub, cab and crossover sums, `core.py` joins it all to the desk, `web/` screen, `mcp_server.py` Claude, `installer/` Windows setup file (`try.ps1` installs and uses it on GitHub's Windows machine).
 
 ## Checks
 `ruff check auto_mix tests && mypy auto_mix && python -m pytest -q`. The app needs only the standard library; keep it that way. No build step for the screen.
@@ -23,6 +23,7 @@ Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Sc
 - Part levels are measured before the fader, so moving a fader never changes the measurement.
 - BASS on our PA is set by its sends to 11 and 12 while those are Pre1, by its channel fader once they are Post.
 - Tune PA's noise is played by the open window, not the app: `noise.js` says `noise_playing` once a band is sounding, and `tuner.py` waits for it.
-- Undo puts settings back too. Anything saved for keeps (venue GEQs, mic) has to be left out of that, in `AutoMix.undo`.
+- Tune PA's levels have every fader on the noise's way taken off (`_base`), so PC music's level doesn't matter. The drums share tops and sub, the bass shares sub and cab: only those pairs can cancel.
+- Undo puts settings back too. Anything saved for keeps (venue GEQs, mic, usual levels) has to be left out of that, in `AutoMix.undo`.
 - The desk's address changes. Find it by broadcast.
 - The desk repeats our own fader moves back, exactly and in order, but sometimes seconds late. `Echoes` in `soundcheck.py` tells those from a hand on the fader. The pretend desk does the same (`lag`, `stall`).

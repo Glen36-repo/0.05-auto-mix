@@ -175,3 +175,7 @@ dialog .live{font-size:20px;font-weight:700;color:#fff;font-variant-numeric:tabu
 .vlist{display:flex;flex-direction:column;gap:8px}.vlist .row button:first-child{flex:1;text-align:left}.vlist .x{padding:0 14px}
 .tuneside form input{flex:1;min-width:0;min-height:44px;padding:0 12px;background:#050507;border:1px solid #44444f;border-radius:8px}
 @media (max-width:900px){.spcards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tunecol{flex:999 1 620px;min-width:0;display:flex;flex-direction:column;gap:12px}.tunecol .tunemain{flex:none}
+.mrows{display:flex;flex-direction:column;gap:8px}.mrow{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.8fr) minmax(0,2fr);gap:4px 16px;align-items:center;padding:12px;background:#08080b;border-radius:8px;border-left:4px solid #37d67a}.mrow.off{border-left-color:#ffab3d}
+.mrow span{line-height:1.35}.mbig{font-size:18px;font-weight:700}.msay{color:#c9c9d4;font-size:14px}.mbtns{flex-wrap:wrap}.mbtns button{flex:1 1 160px;min-height:52px}
+@media (max-width:700px){.mrow{grid-template-columns:1fr}}

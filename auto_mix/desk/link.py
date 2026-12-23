@@ -73,6 +73,7 @@ class DeskLink:
         self.state: dict[str, Any] = {}
         self.meters_at = 0.0
         self.meter_level: dict[tuple[int, int], tuple[int, ...]] = {}
+        self.reduction: dict[tuple[int, int], tuple[int, ...]] = {}
         self.drops = 0
         self._sock: socket.socket | None = None
         self._send_lock = threading.Lock()
@@ -248,6 +249,8 @@ class DeskLink:
                         self.state[key] = raw
                         if self.on_fader:
                             self.on_fader(key, raw)
+        elif kind == "redu":
+            self.reduction = rows  # gain reduction. Which row is whose isn't known yet: see docs/DESK.md
         elif kind == "levl":
             self.meters_at = time.monotonic()
             self.meter_level = rows

@@ -38,6 +38,11 @@ Do this in an empty, quiet room, before the soundcheck. In-ears out, band off st
 It first dips one band to prove which GEQ is on which speaker. It can't fix an echoey or boomy room.
 The calibration file that came with the mic is optional. It makes the top end more accurate.
 
+**Match the speakers** is on the same page and uses the same measurement. Have the mic in the middle.
+- **Right against left**: if one top is quieter, turn that speaker up. They share one Main fader, so the app can't.
+- **Sub and cab level**: on a night that sounds right, press **Save as usual**. At the next venue, measure, then **Set sub and cab level** puts them back to that against the tops. Do it before the soundcheck.
+- **Check crossover** (about a minute and a half): says if the sub is cancelling the left top or the bass cab. Fix it with polarity or by moving a box.
+
 ### Speaker check
 Noise out of the left top, right top, sub and bass cab, one at a time, through PC music. Says what is dead, or different from usual. It doesn't change any speaker level.
 

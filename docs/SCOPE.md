@@ -32,4 +32,5 @@ Every kind of write has been tried on the real desk. What is left to test is at 
 - FOH levels are starting numbers: Full band 96 / 100, Acoustic wedding 82 / 90, Outside 99 / 102 dB.
 - A mix learned at another venue doesn't bring its Main level back. Only tonight's does.
 - The speaker check reports. It doesn't trim speakers.
+- Matching the sub and cab only works to a level Glen has saved. A textbook number told him to turn the cab's amp up 12 dB, so there isn't one.
 - Tune PA aims for a usual live curve, warm at the bottom and gently falling at the top, not flat.

@@ -84,6 +84,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.app.snapshot())
         if path == "/api/log":
             return self._json(200, [{"at": t, "text": x} for t, x in self.app.events])
+        if path == "/api/reduction":  # as the desk sends it, to work out what is what
+            raw = {"reduction": self.app.link.reduction, "levels": self.app.link.meter_level}
+            return self._json(200, {k: {f"{a},{b}": list(v) for (a, b), v in rows.items()} for k, rows in raw.items()})
         if path == "/api/events":
             return self._stream(self.app.snapshot, UPDATE_S)
         if path == "/api/meters":

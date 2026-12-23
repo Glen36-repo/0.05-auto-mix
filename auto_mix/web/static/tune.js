@@ -34,6 +34,11 @@ function build(root) {
      again: btn('Start again', () => act('tune', { what: 'again' })), stop: btn('STOP', () => act('stop'), 'bigstop') };
   go.append(...Object.values(b));
   panel.append(say, wrap, key, go);
+  const match = el('section', 'panel tunematch');
+  match.append(el('h2', '', 'Match the speakers'), el('p', 'quiet'), el('div', 'mrows'), el('div', 'row mbtns'));
+  const m = { match: btn('Set sub and cab level', () => act('tune', { what: 'match' })), cross: btn('Check crossover', () => act('tune', { what: 'cross', page })), usual: btn('Save as usual', () => act('tune', { what: 'usual' })) };
+  $('.mbtns', match).append(...Object.values(m));
+  const main = el('div', 'tunecol'); main.append(panel, match);
   const venues = el('div', 'panel'), mic = el('div', 'panel');
   const name = el('input'); name.maxLength = 30; name.placeholder = 'Venue'; name.setAttribute('aria-label', 'Name for these GEQ settings'); name.autocomplete = 'off';
   const form = el('form', 'row'), save = el('button', '', 'Save'); form.append(name, save);
@@ -44,8 +49,23 @@ function build(root) {
   mic.append(el('h2', '', 'Mic calibration file'), el('p', 'quiet'), file, el('div', 'row'));
   $('.row', mic).append(btn('Load file', () => file.click()), btn('Remove', () => act('tune', { what: 'mic_file', text: '' })));
   side.append(venues, mic);
-  root.replaceChildren(cards, panel, side);
-  return { cards, panel, say, wrap, key, b, venues, mic };
+  root.replaceChildren(cards, main, side);
+  return { cards, panel, match, m, say, wrap, key, b, venues, mic };
+}
+
+const CROSS = { add: 'Adding up', cancel: 'Cancelling', mixed: 'Bit of both', apart: 'Barely overlap' };
+const by = (v) => Math.abs(v) < 0.05 ? 'Level' : `${Math.abs(v).toFixed(1)} dB ${v < 0 ? 'quieter' : 'louder'}`;
+
+function matchRows(m) {
+  const row = (name, big, small, warn) => { const r = el('div', 'mrow' + (warn ? ' off' : '')); r.append(el('b', '', name), el('span', 'mbig', big), el('span', 'msay', small)); return r; };
+  const rows = [];
+  if (m.sides) {
+    const p = ['low', 'mid', 'high'].filter((k) => k in m.sides).map((k) => `${k} ${num(m.sides[k])}`).join('   ');
+    rows.push(row('RIGHT against LEFT', by(m.sides.all), m.sides_note || p, !!m.sides_note));
+  }
+  for (const s of m.low) rows.push(row(`${s.name} against the tops`, `${num(s.now)} dB`, s.want === null ? 'No usual saved yet' : `Usual ${num(s.want)}. ${Math.abs(s.off) < 1 ? 'Matched' : `${Math.abs(s.off).toFixed(1)} dB too ${s.off > 0 ? 'loud' : 'quiet'}`}`, s.off !== null && Math.abs(s.off) >= 1));
+  for (const c of m.cross) rows.push(row(c.name, CROSS[c.state], c.state === 'cancel' ? `Worst at ${hz(c.worst)} Hz. Swap the polarity (\u00d8) on one of them, or move it, then check again.` : c.state === 'mixed' ? `Worst at ${hz(c.worst)} Hz. Moving one a little may help.` : '', c.state === 'cancel'));
+  return rows;
 }
 
 export function drawTune(root, d, shown, message, bad) {
@@ -65,9 +85,11 @@ export function drawTune(root, d, shown, message, bad) {
   B.measure.hidden = B.again.hidden = B.apply.hidden = run; B.stop.hidden = !run;
   B.measure.disabled = !live || !!d.busy || !d.control; B.apply.disabled = !live || !!d.busy || !d.control || !t.places || t.applied;
   B.again.disabled = !t.places || !!d.busy;
+  const M = ui.m, no = !live || !!d.busy || !d.control;
+  M.match.disabled = no || !t.match.low.some((s) => s.want !== null); M.usual.disabled = !!d.busy || !t.match.low.length; M.cross.disabled = no || t.speakers.some((s) => s.id === 'sub' && s.problem);
   B.measure.title = d.control ? '' : 'Turn Control on first';
 
-  const key = JSON.stringify([t.speakers, t.tunes, t.mic_file, [...picked], looking, run, d.busy, d.control]);
+  const key = JSON.stringify([t.speakers, t.tunes, t.match, t.mic_file, [...picked], looking, run, d.busy, d.control]);
   if (key === drawn) return;
   drawn = key;
   ui.cards.replaceChildren(...t.speakers.map((s) => {
@@ -84,6 +106,9 @@ export function drawTune(root, d, shown, message, bad) {
   const k = (cls, text) => el('span', cls, text);
   ui.key.replaceChildren(...[s.curve && k(s.after ? 'k-old' : 'k-cur', s.after ? 'Before' : 'What the mic hears'), s.after && k('k-aft', 'Now'), s.target && k('k-tgt2', 'Target'), s.gains ? k('k-bar', t.applied ? 'GEQ set' : 'GEQ suggested') : s.now.some((v) => v) && k('k-now', 'GEQ now')].filter(Boolean));
   if (t.together && ['left', 'right'].includes(s.id)) ui.key.append(el('span', 'quiet', 'Left and right share one GEQ on the desk'));
+  const rows = matchRows(t.match);
+  $('.mrows', ui.match).replaceChildren(...rows);
+  put($('p', ui.match), rows.length ? 'On a night that sounds right, press Save as usual. After that it matches every venue to it.' : 'Measure the tops, sub and bass cab from the same place, with the mic in the middle. This then shows how they compare.');
   $('.vlist', ui.venues).replaceChildren(...[...t.tunes, { name: 'Flat' }].map((v) => { const r = el('div', 'row'), a = btn(v.name, () => act('tune', { what: 'load', name: v.name })); a.disabled = !live || !d.control || !!d.busy; r.append(a); if (v.at) { const rm = btn('\u00d7', () => act('tune', { what: 'forget', name: v.name }), 'x'); rm.setAttribute('aria-label', 'Remove ' + v.name); r.append(rm); } return r; }));
   put($('p', ui.mic), t.mic_file ? 'Loaded. It corrects for this mic.' : 'Optional. The file that came with your Sonarworks mic makes the top end more accurate.');
   $('.row', ui.mic).children[1].hidden = !t.mic_file;

@@ -98,6 +98,8 @@ class FakeDesk:
         self.noise: Callable[[], dict[str, Any]] = lambda: {"on": False}  # what the PC is playing into PC music
         self.geq_pairs: list[tuple[int, int]] = []  # GEQs that copy each other
         self.dead_speakers: set[str] = set()  # left | right | sub | cab
+        self.amps: dict[str, float] = {}  # a speaker turned up or down at its amp, dB
+        self.flipped: set[str] = set()  # speakers wired back to front
         self.ignore: set[str] = set()  # keys the desk takes but does nothing with
         self._rng = random.Random(seed)
         self._clients: dict[socket.socket, tuple[str, int] | None] = {}
@@ -256,10 +258,17 @@ class FakeDesk:
         noise = self.noise()
         band = noise.get("band", 0) if noise["on"] else 0
 
+        waves = {"left": 0.0, "sub": 0.0, "cab": 0.0}  # the same noise from these adds up, or cancels
+
         def add(side: str, db: float) -> None:
             nonlocal out
-            if side not in self.dead_speakers:
-                out += 10 ** ((db + (self.speaker(side, band) if band else 0.0)) / 10)
+            if side in self.dead_speakers:
+                return
+            db += self.amps.get(side, 0.0) + (self.speaker(side, band) if band else 0.0)
+            if band and side in waves:
+                waves[side] += 10 ** (db / 20) * (-1 if side in self.flipped else 1)
+            else:
+                out += 10 ** (db / 10)
 
         for c, db in after.items():
             pre = f"line/ch{c}/"
@@ -274,7 +283,7 @@ class FakeDesk:
             for mix, side in ((11, "sub"), (12, "cab")):
                 if db > -90 and v[f"{pre}assign_aux{mix}"] > 0.5 and v[f"aux/ch{mix}/mute"] < 0.5 and v[f"{pre}aux{mix}"] > 0.01:
                     add(side, db + fader_db(v[f"{pre}aux{mix}"]) + fader_db(v[f"aux/ch{mix}/volume"]))
-        return 10 * math.log10(out)
+        return 10 * math.log10(out + sum(waves.values()) ** 2)
 
     def _meters(self) -> None:
         t0 = time.monotonic()

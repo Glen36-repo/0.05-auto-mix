@@ -66,6 +66,7 @@ def defaults() -> dict[str, Any]:
         "mic": {"channel": None, "offset": None, "gain": None, "at": None},
         "noise_from": "music",  # which extra the PC's sound comes in on, for the speaker check
         "speakers_usual": None,
+        "match_usual": {},  # sub and cab against the tops, dB, on a night that sounded right
         "tunes": {},  # saved GEQ settings, one for each venue
     }
 
