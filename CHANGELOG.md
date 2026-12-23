@@ -5,6 +5,7 @@
 - GEQs can be saved for each venue. Flat is always there.
 - The mic's calibration file can be loaded.
 - The app may now also write the GEQs on our own speakers: the 31 bands and on / off. No other EQ.
+- After any noise the app reads the desk again to prove the band and PC music are back as they were, tries once more if not, and says so if it still isn't right.
 - Fixed: Undo no longer forgets the FOH mic if it was set up after the change being undone.
 
 ## 0.2.3 (23/12/2026)

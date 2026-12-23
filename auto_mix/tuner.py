@@ -202,7 +202,9 @@ class Tuner:
         routes = sorted({k for o in outs.values() for k in o["on"]})
         mutes = [k for p in app.settings.parts for k in app._mute_keys(p)]
         music = [f"line/ch{c}/mute" for c in chans]
-        before = {k: link.get(k) for k in mutes + routes + music}
+        dips = [f"geq/ch{n}/{k}" for s in wanted if s not in self.geq for n in self._candidates(s)
+                for k in (f"gain{tune.BANDS.index(tune.CHECK_BAND[s]) + 1}", "on")]
+        before = {k: link.get(k) for k in routes + music + dips + mutes}  # put back in this order: the band last
         names, got = self._names(), dict[str, dict[int, float]]()
         total = sum(len(tune.bands_for(s)) for s in wanted)
         done = 0
@@ -260,11 +262,7 @@ class Tuner:
         finally:
             app.noise = app.noise | {"on": False}
             time.sleep(0.3)  # let the noise die before anything opens
-            try:
-                for k in routes + music + mutes:
-                    link.write(k, before[k])
-            except (OSError, ValueError):
-                self.note = "Lost the desk part way. The band may still be muted on the desk: check it."
+            self.note = app.put_back(before) or self.note
             self.running = ""
             app.busy = ""
             app.say(self.note)

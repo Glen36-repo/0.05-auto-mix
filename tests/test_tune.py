@@ -170,6 +170,24 @@ def test_stop_puts_the_band_back(room, desk):
     assert desk.values == before and not room.noise["on"] and row(room, "left")["curve"] is None
 
 
+@pytest.mark.parametrize("times", [1, 9])
+def test_a_lost_unmute_is_tried_again_and_said_if_it_never_works(room, desk, monkeypatch, times):
+    real, lost = room.link.write, []
+
+    def write(k, v):
+        if k == "line/ch1/mute" and v == 0 and len(lost) < times:
+            lost.append(k)
+            room.link.state[k] = v  # we think it went
+        else:
+            real(k, v)
+
+    monkeypatch.setattr(room.link, "write", write)
+    monkeypatch.setattr(tuner, "ACK_S", 0.0)  # stops at the first noise
+    measure(room, "left")
+    assert desk.values["line/ch1/mute"] == (0 if times == 1 else 1)
+    assert ("didn't take everything back" in room.message) == (times == 9)
+
+
 def test_no_window_playing_is_said(room, monkeypatch):
     monkeypatch.setattr(tuner, "ACK_S", 0.3)
     room.tuner.ack = -1

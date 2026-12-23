@@ -997,11 +997,7 @@ class AutoMix:
         finally:
             self.noise = self.noise | {"on": False}
             time.sleep(0.3)  # let the noise die before anything opens
-            try:
-                for k, v in before.items():
-                    self.link.write(k, v)
-            except (OSError, ValueError):
-                s["note"] = "Lost the desk part way. PC music may be switched off on the desk: check it."
+            s["note"] = self.put_back(before) or s["note"]
             diff = speakers.compare(measured, self.settings.d["speakers_usual"])
             for row in s["results"]:
                 d = diff.get(row["id"])
@@ -1113,6 +1109,22 @@ class AutoMix:
         time.sleep(0.3)
         real = self.link.fetch_state()
         return [k for k, v in sent.items() if abs(float(real.get(k, -1)) - v) > 0.003]
+
+    def put_back(self, before: dict[str, float]) -> str:
+        """After noise: everything as it was, proved by reading the desk. Returns what to tell the user if it isn't."""
+        try:
+            wrong = list(before)
+            for _ in range(2):
+                for k in wrong:
+                    self.link.write(k, before[k])
+                wrong = self._check({k: before[k] for k in wrong})
+                if not wrong:
+                    return ""
+            log.warning("not put back: %s", wrong)
+            return "The desk didn't take everything back. Check the mutes and PC music on the desk."
+        except (OSError, ValueError):
+            log.exception("could not put everything back")
+            return "Lost the desk part way. The band or PC music may still be muted on the desk: check it."
 
     # ------------------------------------------------------------------ what the screen and Claude see
 
