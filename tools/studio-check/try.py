@@ -1,16 +1,30 @@
 """Build studio-check with mingw and try it against AUTO MIX's pretend desk, on Windows itself or under wine."""
 
+import json
 import os
 import socket
 import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent.parent))
-from auto_mix.desk.sim import FakeDesk  # noqa: E402
+from auto_mix.desk import protocol  # noqa: E402
+from auto_mix.desk.sim import FakeDesk, _tree  # noqa: E402
+
+
+class FakeStudio(FakeDesk):
+    """Sends its settings as zipped text (ZM), the way the real Studio 192's service answered on 25/12/2026."""
+
+    broken = False
+
+    def _send_state(self, c: socket.socket) -> None:
+        z = zlib.compress(json.dumps(_tree(self.values), indent=1).encode())
+        c.sendall(protocol.packet(b"ZM", len(z).to_bytes(4, "little") + (b"\1\2\3" + z[9:] if self.broken else z)))
+
 
 OUT = Path(os.environ.get("OUT", HERE / "out")).resolve()
 OUT.mkdir(exist_ok=True, parents=True)
@@ -43,10 +57,10 @@ def check(name: str, ok: bool, got: str = "") -> None:
         print(got[-3000:])
 
 
-for chunked in (True, False):
-    desk = FakeDesk(chunked=chunked)
+for how in ("in pieces", "in one go", "as zipped text"):
+    desk = FakeStudio() if how == "as zipped text" else FakeDesk(chunked=how == "in pieces")
     desk.values["permissions/access_code"] = "SECRET-1234"
-    desk.values["line/ch1/username"] = "STEW"
+    desk.values["line/ch1/username"] = 'STEW "S"'
     desk.start()
     stop = threading.Event()
 
@@ -58,13 +72,12 @@ for chunked in (True, False):
     threading.Thread(target=hands, daemon=True).start()
     out, rep = run("--yes", "--step", "1500", "--host", "127.0.0.1", "--port", str(desk.port))
     stop.set()
-    how = "in pieces" if chunked else "in one go"
     check(f"reads the settings {how}", f"got {len(desk.values) - 1} settings" in out, out)
     check("sees a fader and a monitor send move",
           "line/ch1/aux3" in out and "fader block 0/0 no. 1" in out and "YES." in out, out)
     check("meters", "meters are coming" in out, out)
     check("names in the file, access code not",
-          'line/ch1/username = "STEW"' in rep and "SECRET" not in rep + out and "permissions" not in rep, rep)
+          'line/ch1/username = "STEW "S""' in rep and "SECRET" not in rep + out and "permissions" not in rep, rep)
     check("never wrote to it", desk.writes == [], str(desk.writes))
     desk.stop()
 
@@ -88,6 +101,13 @@ out, rep = run("--yes", "--step", "500")
 stop.set()
 check("finds it by its broadcast", "Trying Studio 192 (broadcast)... got" in out, out)
 check("leaves the 24R alone", "Trying StudioLive" not in out and "Heard: StudioLive 24R" in out, out)
+desk.stop()
+desk = FakeStudio()
+desk.broken = True
+desk.start()
+out, rep = run("--yes", "--step", "500", "--host", "127.0.0.1", "--port", str(desk.port))
+check("settings it can't open: says so, and keeps the first bytes",
+      "didn't unzip" in out and "starts " in rep and "as PC]" in rep, out + rep)
 desk.stop()
 out, rep = run("--yes", "--host", "127.0.0.1", "--port", "9")
 check("nothing there", "NOT YET" in out, out)

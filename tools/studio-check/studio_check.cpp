@@ -135,6 +135,57 @@ struct Tree {
         else { bool w; double v = num(w); char s[40]; snprintf(s, sizeof s, w ? "%.0f" : "%.5f", v); keep(where, s); }
     }
 };
+// The same tree as plain JSON text.
+struct Json {
+    const Str& b;
+    size_t i = 0;
+    Tree& t;
+    Json(const Str& s, Tree& into) : b(s), t(into) {}
+    [[noreturn]] void bad(const char* w) { char m[96]; snprintf(m, sizeof m, "%s at %u of %u", w, (unsigned)i, (unsigned)b.size()); throw std::runtime_error(m); }
+    char at() { while (i < b.size() && isspace((unsigned char)b[i])) i++; if (i >= b.size()) bad("text cut short"); return b[i]; }
+    Str text() {
+        if (at() != '"') bad("expected a name");
+        Str o;
+        for (i++; i < b.size() && b[i] != '"'; i++) {
+            if (b[i] == '\\' && i + 1 < b.size()) {
+                char c = b[++i];
+                if (c == 'u') { o += '?'; i += 4; } else o += c == 'n' || c == 't' || c == 'r' ? ' ' : c;
+            } else o += b[i];
+        }
+        if (i >= b.size()) bad("text cut short");
+        i++;
+        return o;
+    }
+    void value(const Str& where, int kind, int deep = 0) {  // where and kind as in Tree::value
+        if (deep > 60) bad("too deep");
+        char c = at();
+        if (c == '{') {
+            i++;
+            while (at() != '}') {
+                Str k = text();
+                if (at() != ':') bad("expected :");
+                i++;
+                if (kind == 0 && k == "children") value(where, 1, deep + 1);
+                else if (kind == 0 && k == "values") value(where, 2, deep + 1);
+                else if (kind == 0 && where.empty() && k == "id" && at() == '"') t.id = text();
+                else if (kind == 0) value(where + "{" + k + "}", 3, deep + 1);
+                else value(where.empty() ? k : where + "/" + k, kind == 1 ? 0 : 3, deep + 1);
+                if (at() == ',') i++;
+            }
+            i++;
+        } else if (c == '[') {
+            i++;
+            for (int n = 0; at() != ']'; n++) { value(where + "[" + std::to_string(n) + "]", 3, deep + 1); if (at() == ',') i++; }
+            i++;
+        } else if (c == '"') t.keep(where, "\"" + printable(text()) + "\"");
+        else {
+            size_t a = i;
+            while (i < b.size() && !strchr(",]} \r\n\t", b[i])) i++;
+            if (i == a) bad("unexpected text");
+            t.keep(where, printable(b.substr(a, i - a)));
+        }
+    }
+};
 static Str unpack(const Str& z) {
     Str out;
     z_stream s = {};
@@ -155,6 +206,7 @@ static Str unpack(const Str& z) {
 
 // ---------- who is out there ----------
 struct Place { Str model, serial, host, from; int port = 0; };
+static Str hex(const Str& s, size_t n) { Str o; char h[4]; for (size_t i = 0; i < s.size() && i < n; i++) { snprintf(h, sizeof h, "%02x ", (unsigned char)s[i]); o += h; } return o; }
 
 static std::vector<Place> broadcasts(int ms) {
     std::vector<Place> out;
@@ -179,8 +231,11 @@ static std::vector<Place> broadcasts(int ms) {
         p.model = printable(f[0]); p.serial = f.size() > 2 ? printable(f[2]) : "";
         p.host = inet_ntoa(a.sin_addr); p.port = ntohs(a.sin_port); p.from = "broadcast";
         if (seen.insert(p.model + p.host + std::to_string(p.port)).second) {
+            note("  broadcast: \"%s\" kind \"%s\" at %s:%d\n    head: %s\n", p.model.c_str(), f.size() > 1 ? printable(f[1]).c_str() : "", p.host.c_str(), p.port, hex(Str(b, len), 32).c_str());
+            for (size_t k = 2; k < f.size() && k < 8; k++) note("    part %d: \"%s\"\n", (int)k + 1, printable(f[k]).c_str());
+            int told = (unsigned char)b[4] | (unsigned char)b[5] << 8;  // the port it says it's on; where the packet came from can be a different one
+            if (told && told != p.port) { Place q = p; q.port = told; q.from = "the port it gives"; out.push_back(q); }
             out.push_back(p);
-            note("  broadcast: \"%s\" kind \"%s\" at %s:%d\n", p.model.c_str(), f.size() > 1 ? printable(f[1]).c_str() : "", p.host.c_str(), p.port);
         }
     }
     closesocket(u);
@@ -225,7 +280,7 @@ static std::vector<Place> local_doors() {
 struct Line {
     SOCKET s = INVALID_SOCKET, u = INVALID_SOCKET;
     Splitter split;
-    std::map<Str, Str> state;
+    std::map<Str, Str> state, blocks;
     std::map<Str, int> codes;
     std::vector<Str> notes;
     Str chunks, trouble;
@@ -236,7 +291,7 @@ struct Line {
     std::map<Str, Change> changes;
 
     void send_all(const Str& p) { if (send(s, p.data(), (int)p.size(), 0) != (int)p.size()) open = false; }
-    bool dial(const Place& p, int ms) {
+    bool dial(const Place& p, int ms, const char* type) {
         s = socket(AF_INET, SOCK_STREAM, 0);
         sockaddr_in a = {};
         a.sin_family = AF_INET; a.sin_port = htons((u_short)p.port); a.sin_addr.s_addr = inet_addr(p.host.c_str());
@@ -258,28 +313,36 @@ struct Line {
         open = true;
         char id[32];
         snprintf(id, sizeof id, "05-check-%08lx", (unsigned long)(GetTickCount() ^ GetCurrentProcessId() << 12));
-        send_all(json_packet(Str("{\"id\": \"Subscribe\", \"clientName\": \"UC-Surface\", \"clientInternalName\": \"ucremoteapp\", \"clientType\": \"StudioLive API\", "
-            "\"clientDescription\": \"0.05 CHECK\", \"clientIdentifier\": \"") + id + "\", \"clientOptions\": \"perm users levl redu rtan\", \"clientEncoding\": 23106}"));
+        send_all(json_packet(Str("{\"id\": \"Subscribe\", \"clientName\": \"UC-Surface\", \"clientInternalName\": \"ucremoteapp\", \"clientType\": \"") + type + "\", "
+            "\"clientDescription\": \"0.05 CHECK\", \"clientIdentifier\": \"" + id + "\", \"clientOptions\": \"perm users levl redu rtan\", \"clientEncoding\": 23106}"));
         uint16_t port = ntohs(me.sin_port);
         send_all(packet("UM", Str((char*)&port, 2)));
         return open;
     }
     void changed(const Str& k, const Str& v) {
         if (secret(k)) return;
-        auto old = state.find(k);
+        auto& in = k.rfind("fader block", 0) ? state : blocks;  // blocks aren't settings, so they aren't counted as such
+        auto old = in.find(k);
         auto& c = changes[k];
-        if (!c.n++) c.first = old == state.end() ? "?" : old->second;
+        if (!c.n++) c.first = old == in.end() ? "?" : old->second;
         c.last = v;
-        state[k] = v;
+        in[k] = v;
     }
-    void settings(const Str& z) {
+    // Zipped settings, as text or as the desk's own binary. The zip starts a few bytes in: how many depends on the packet.
+    void settings(const Str& d) {
         try {
-            Str raw = unpack(z);
+            Str raw;
+            for (size_t k = 0; raw.empty() && k <= 16 && k + 2 < d.size(); k++)
+                if ((unsigned char)d[k] == 0x78 && !(((unsigned char)d[k] << 8 | (unsigned char)d[k + 1]) % 31)) try { raw = unpack(d.substr(k)); } catch (std::exception&) {}
+            if (raw.empty()) throw std::runtime_error("they didn't unzip");
             Tree t(raw);
-            t.value("", 0);
+            size_t first = raw.find_first_not_of(" \r\n\t");
+            size_t next = first == Str::npos ? first : raw.find_first_not_of(" \r\n\t", first + 1);
+            if (next != Str::npos && raw[first] == '{' && (raw[next] == '"' || raw[next] == '}')) { Json j(raw, t); j.value("", 0); }
+            else t.value("", 0);
             for (auto& kv : t.out) state[kv.first] = kv.second;
             notes.push_back("settings: " + std::to_string(t.out.size()) + ", id \"" + t.id + "\"");
-        } catch (std::exception& e) { trouble = e.what(); }
+        } catch (std::exception& e) { trouble = e.what(); notes.push_back("couldn't open one: " + trouble + ", starts " + hex(d, 24)); }
     }
     void meters(const Str& d) {
         Str kind = d.substr(0, 4);
@@ -308,9 +371,13 @@ struct Line {
             for (size_t k = 0; k < v.size(); k++) p[k] = std::max(p[k], v[k]);
         }
     }
+    std::map<Str, int> strange;
+    void odd(const Str& what, const Str& d) {  // not understood: note its size and first few bytes, three of each kind
+        if (strange[what]++ < 3) notes.push_back("not understood: " + printable(what) + ", " + std::to_string(d.size()) + " bytes, starts " + hex(d, 24));
+    }
     void packet_in(const Str& code, const Str& d) {
         codes[printable(code)]++;
-        if (code == "ZB" && d.size() > 4) settings(d.substr(4));
+        if ((code == "ZB" || code == "ZM") && d.size() > 4) settings(d);
         else if (code == "CK" && d.size() > 16) {
             uint32_t off = u32(d, 4), total = u32(d, 8), size = u32(d, 12);
             if (!off) chunks.clear();
@@ -319,11 +386,13 @@ struct Line {
         } else if (code == "MS") meters(d);
         else if (code == "PV" || code == "PS") {
             size_t z = d.find('\0');
-            if (z == Str::npos) return;
+            if (z == Str::npos) { odd(code, d); return; }
             Str k = d.substr(0, z);
+            if (code == "PV" && d.size() != z + 7) { if (!secret(k)) odd(code + " " + printable(k), d.substr(z)); return; }
             if (code == "PV" && d.size() == z + 7) { float f; memcpy(&f, &d[z + 3], 4); char s[24]; snprintf(s, sizeof s, "%.5f", f); changed(printable(k), s); }
             else if (code == "PS" && d.size() > z + 3) changed(printable(k), "\"" + printable(d.substr(z + 3)) + "\"");
-        } else if (code == "JM" && d.size() > 4 && notes.size() < 40) {
+        } else if (code != "JM" && code != "KA" && code != "UM") odd(code, d);
+        else if (code == "JM" && d.size() > 4 && notes.size() < 200) {
             Str j = printable(d.substr(4));
             notes.push_back(secret(j) || lower(j).find("permission") != Str::npos || lower(j).find("code") != Str::npos ? "JM message, left out: it may hold an access code" : "JM " + j.substr(0, 600));
         }
@@ -392,7 +461,7 @@ int main(int argc, char** argv) {
     snprintf(file, sizeof file, "%s\\Studio 192 check %s.txt", path, stamp);
     report = fopen(file, "w");
     if (!report && GetTempPathA(MAX_PATH, path)) { snprintf(file, sizeof file, "%sStudio 192 check %s.txt", path, stamp); report = fopen(file, "w"); }
-    say("0.05 STUDIO 192 CHECK 1.0   %s\nThis only listens. It can't change anything.\n\n", stamp);
+    say("0.05 STUDIO 192 CHECK 1.1   %s\nThis only listens. It can't change anything.\n\n", stamp);
     if (!quiet) {
         printf("BEFORE YOU START\n  1. Studio 192 on and plugged into this PC.\n  2. Universal Control open, with the Studio 192's mixer window showing.\n  3. Speakers down: you'll be moving faders.\n\nPress Enter when ready.");
         enter(nullptr, 0);
@@ -415,21 +484,30 @@ int main(int argc, char** argv) {
     for (auto& p : places) {
         if (!tried.insert(p.host + ":" + std::to_string(p.port)).second) continue;
         say("Trying %s (%s)... ", p.model.c_str(), p.from.c_str());
-        Line* c = new Line;
-        if (!c->dial(p, 3000)) say("no answer\n");
-        else {
-            for (int k = 0; k < 40 && c->open && c->state.empty() && c->trouble.empty(); k++) c->listen(250);
-            note("[%s:%d] ", p.host.c_str(), p.port);
-            if (!c->state.empty()) say("got %d settings\n", (int)c->state.size());
-            else if (!c->trouble.empty()) say("settings came, but %s\n", c->trouble.c_str());
-            else if (c->codes.empty()) say("it doesn't speak the desk's language\n");
-            else say("it answers, but sent no settings\n");
-            for (auto& k : c->codes) note("  packets %s: %d\n", k.first.c_str(), k.second);
-            for (auto& k : c->notes) note("  %s\n", k.c_str());
+        for (const char* type : {"StudioLive API", "PC"}) {  // the second is how Universal Control itself may sign in
+            Line* c = new Line;
+            bool answered = c->dial(p, 3000, type);
+            if (!answered) say("no answer\n");
+            else {
+                for (int k = 0; k < 32 && c->open && c->state.empty() && c->trouble.empty(); k++) c->listen(250);
+                if (!c->state.empty()) c->listen(1500);  // some come in several pieces
+                note("[%s:%d as %s] ", p.host.c_str(), p.port, type);
+                if (!c->state.empty()) say("got %d settings\n", (int)c->state.size());
+                else if (!c->trouble.empty()) say("settings came, but %s\n", c->trouble.c_str());
+                else if (c->codes.empty()) say("it doesn't speak the desk's language\n");
+                else say("it answers, but sent no settings\n");
+                for (auto& k : c->codes) note("  packets %s: %d\n", k.first.c_str(), k.second);
+                for (auto& k : c->notes) note("  %s\n", k.c_str());
+                c->notes.clear();
+            }
+            if (!c->state.empty()) { l = c; break; }
+            bool again = answered && !c->codes.empty();
+            c->hang_up();
+            delete c;
+            if (!again) break;
+            say("  Asking another way... ");
         }
-        if (!c->state.empty()) { l = c; break; }
-        c->hang_up();
-        delete c;
+        if (l) break;
     }
     if (!l) {
         say("\nNOT YET. Couldn't read the Studio 192's settings this way.\nSend the file anyway: it shows what did answer.\n");
@@ -450,7 +528,7 @@ int main(int argc, char** argv) {
     int n = 0;
     for (const char* s : steps) {
         l->listen(300);
-        l->changes.clear(); l->peak.clear();
+        l->changes.clear(); l->peak.clear(); l->codes.clear(); l->notes.clear(); l->strange.clear();
         say("\n%d. %s ", ++n, s);
         enter(l, step_ms);
         say("\n");
@@ -462,6 +540,8 @@ int main(int argc, char** argv) {
         }
         any |= !l->changes.empty();
         if (shown > 6) printf("   and %d more, in the file\n", shown - 6);
+        for (auto& k : l->codes) note("   packets %s: %d\n", k.first.c_str(), k.second);
+        for (auto& k : l->notes) note("   %s\n", k.c_str());
         if (n < 5 && !shown) say("   saw nothing change\n");
         for (auto& m : l->peak) {
             if (m.first.rfind("levl", 0) && m.first.rfind("redu", 0)) continue;
