@@ -10,9 +10,9 @@ CC="${CXX:-x86_64-w64-mingw32-g++} -O2 -std=c++17 -static -s"
 $CC -Wall -Wextra latency.cpp -o "$O/latency-test.exe" -lole32 -luuid -ladvapi32
 $CC -Wall -Wextra -shared fake_asio.cpp -o "$O/fake.dll" -lole32 -luuid
 [ -n "$ASIO_SDK" ] && $CC -DFAKE_SDK -I"$ASIO_SDK/common" -shared fake_asio.cpp -o "$O/fake_sdk.dll" -lole32 -luuid
-use() {
+use() {  # dll, name
     id='{05050505-0505-0505-0505-050505050505}'
-    "${W[@]}" $RUN reg add "HKLM\\SOFTWARE\\ASIO\\PreSonus Fake" /v CLSID /d "$id" /f >/dev/null
+    "${W[@]}" $RUN reg add "HKLM\\SOFTWARE\\ASIO\\${2:-PreSonus Fake}" /v CLSID /d "$id" /f >/dev/null
     "${W[@]}" $RUN reg add "HKCR\\CLSID\\$id\\InprocServer32" /ve /d "$("${W[@]}" $PATHW "$O/$1")" /f >/dev/null
 }
 "${W[@]}" $RUN "$O/latency-test.exe" --help || echo "won't run: $?"
@@ -23,6 +23,7 @@ check() {  # name, text that must be there, then VAR=x ... -- arguments
     got=$("${W[@]}" "${vars[@]}" $RUN "$O/latency-test.exe" --yes "$@" 2>/dev/null </dev/null | tr -d '\r') || true
     if grep -qE "$want" <<<"$got"; then echo "ok    $name"; else echo "FAIL  $name"; echo "$got"; bad=1; fi
 }
+"${W[@]}" $RUN reg delete "HKLM\\SOFTWARE\\ASIO" /f >/dev/null 2>&1 || true
 use fake.dll
 check "times 64 at (2x64+100)/48"  "^ +64 +4\.75 ms +0 in"            -- --buffer 64 --seconds 3
 check "times 32"                    "^ +32 +3\.42 ms +0 in"            -- --buffer 32 --seconds 3
@@ -35,5 +36,12 @@ check "one size only"               "only offered one size"            FAKE_FIXE
 check "asked for a size it lacks"   "only offers its current size, 128" FAKE_FIXED=128 -- --buffer 64 --seconds 2
 check "long test"                   "0 in 12 s"                        -- --buffer 64 --soak 0.2
 check "no such channel"             "no channel 60"                    -- --channel 60
-if [ -f "$O/fake_sdk.dll" ]; then use fake_sdk.dll; check "driver built on Steinberg's header" "4\.75 ms +0 in" -- --buffer 64 --seconds 3; fi
+C="FAKE_CABLE=1 FAKE_TYPE=19"
+check "cable loop, back on another input" "back on 5"                   $C FAKE_IN=5 -- --channel 3 --buffer 64 --seconds 3
+check "cable loop: time and no dropouts"  "^ +64 +4\\.7[57] ms +0 in"    $C -- --buffer 64 --seconds 5
+check "cable loop: counts lost buffers"   "^ +64 +4\\.7[57] ms +([4-9]|1[0-9]) in" $C FAKE_DROP=500 -- --buffer 64 --seconds 6
+use fake.dll "ASIO PreSonus Studio 192"
+check "two PreSonus drivers: asks which"  "No driver picked"            -- --seconds 1
+check "Studio 192 by name, output 3"      "Loop found:  out on 3"       -- --driver "studio 192" --buffer 64 --seconds 2
+if [ -f "$O/fake_sdk.dll" ]; then use fake_sdk.dll; check "driver built on Steinberg's header" "4\.75 ms +0 in" -- --driver fake --buffer 64 --seconds 3; fi
 exit $bad

@@ -1,4 +1,4 @@
-// 0.05 LATENCY TEST: how long the 24R's USB takes, there and back, and whether it drops out.
+// 0.05 LATENCY TEST: how long the 24R's or Studio 192's USB takes, there and back, and whether it drops out.
 // Plays quiet noise out of one USB channel, finds it coming back in, and times it.
 // It never talks to the desk itself: no faders, no settings. See README.md.
 #include "asio_min.h"
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-static const char* VERSION = "1.0";
+static const char* VERSION = "1.1";
 static const int MAX_DELAY = 9600;   // longest delay looked for, in samples (200 ms at 48 kHz)
 static const int WINDOW = 2048;      // how much sound is compared to find it
 static const double LEVEL = 0.05;    // noise peak: -26 dBFS
@@ -219,9 +219,52 @@ static double match(const float* got, int64_t at, int& delay, double& gain) {
     }
     return best;
 }
+// A cable loop comes back filtered by the converters. Learn that filter from 3 s of it, so dropouts still stand out.
+static const int PRE = 24, TAPS = 96;
+struct Shape { std::vector<float> h; int delay = 0; double left = 1; };  // left: share of the sound it can't explain
+static double expect(const Shape& s, int64_t i) {
+    if (s.h.size() == 1) return s.h[0] * noise(i - s.delay);
+    double y = 0;
+    for (int k = 0; k < TAPS; k++) y += s.h[k] * noise(i - s.delay + PRE - k);
+    return y;
+}
+static void predict(const Shape& s, int64_t at, int n, float* to) {
+    if (s.h.size() == 1) { for (int i = 0; i < n; i++) to[i] = (float)expect(s, at + i); return; }
+    std::vector<float> x(n + TAPS);
+    for (int i = 0; i < n + TAPS; i++) x[i] = noise(at - s.delay + PRE - TAPS + 1 + i);
+    for (int i = 0; i < n; i++) {
+        float y = 0;
+        for (int k = 0; k < TAPS; k++) y += s.h[k] * x[i + TAPS - 1 - k];
+        to[i] = y;
+    }
+}
+static Shape learn(const std::vector<float>& got, int64_t at, int delay) {
+    Shape s;
+    s.delay = delay;
+    s.h.assign(TAPS, 0.f);
+    int n = (int)got.size();
+    std::vector<float> x(n + TAPS), res(got), p(n);
+    for (int i = 0; i < n + TAPS; i++) x[i] = noise(at - delay + PRE - TAPS + 1 + i);
+    double power = LEVEL * LEVEL / 3, all = 0, left = 0;
+    for (int go = 0; go < 4; go++) {  // each go mops up what the last one left
+        std::vector<float> add(TAPS);
+        for (int k = 0; k < TAPS; k++) {
+            float xy = 0;
+            const float* e = &x[TAPS - 1 - k];
+            for (int i = 0; i < n; i++) xy += res[i] * e[i];
+            add[k] = (float)(xy / (n * power));
+        }
+        for (int k = 0; k < TAPS; k++) s.h[k] += add[k];
+        predict(s, at, n, p.data());
+        for (int i = 0; i < n; i++) res[i] = got[i] - p[i];
+    }
+    for (int i = 0; i < n; i++) { all += (double)got[i] * got[i]; left += (double)res[i] * res[i]; }
+    s.left = left / all;
+    return s;
+}
 static void copy(int c, int64_t at, int n, float* to) { for (int i = 0; i < n; i++) to[i] = S.ring[c][(at + i) & (RING - 1)]; }
 
-struct Result { long size; bool ok = false, clean = false; double ms = 0, secs = 0, level = 0; int samples = 0, drops = 0, slips = 0, overloads = 0; long said = 0; bool reset = false; };
+struct Result { long size; bool ok = false, clean = false, cable = false; double ms = 0, secs = 0, level = 0; int samples = 0, drops = 0, slips = 0, overloads = 0; long said = 0; bool reset = false; };
 
 // Listen on one input for `secs`: time it, then count every block that doesn't come back as it was sent.
 static Result listen(IAsio* a, int in, int out, long size, double rate, double load, double secs, bool soak) {
@@ -240,9 +283,25 @@ static Result listen(IAsio* a, int in, int out, long size, double rate, double l
     double gain = 0, alike = match(x.data(), at, delay, gain);
     if (alike < 0.5) { end(a); say("  Lost the noise at %ld samples.\n", size); return r; }
     r.ok = true; r.samples = delay; r.ms = 1000.0 * delay / rate; r.level = 20 * log10(fabs(gain)); r.clean = alike > 0.999;
+    Shape shape;
+    shape.delay = delay;
+    shape.h = {(float)gain};
+    double limit = 0.01;
+    if (!r.clean) {
+        r.cable = true;
+        int n = (int)(3 * rate);
+        std::vector<float> long_x(n);
+        DWORD t1 = GetTickCount();
+        while (S.done < MAX_DELAY + n + (int64_t)rate && GetTickCount() - t1 < 6000) wait_ms(20);
+        int64_t from = S.done - n;
+        copy(0, from, n, long_x.data());
+        shape = learn(long_x, from, delay);
+        limit = shape.left * 4 > 0.05 ? shape.left * 4 : 0.05;
+        r.clean = shape.left < 0.05;
+    }
     if (!r.clean) { end(a); r.overloads = S.overloads; return r; }
     const int B = 256;
-    float y[B];
+    float y[B], want[B];
     int bad_run = 0;
     int64_t from = S.done.load(), pos = from, total = (int64_t)(secs * rate), told = 0;
     int64_t minute = (int64_t)(60 * rate), stuck = pos;
@@ -254,13 +313,14 @@ static Result listen(IAsio* a, int in, int out, long size, double rate, double l
         if (have - pos > RING - 65536) pos = have - 65536;  // this program fell behind, not the driver
         while (have - pos >= B && pos - from < total) {
             copy(0, pos, B, y);
+            predict(shape, pos, B, want);
             double err = 0, sig = 0;
             for (int i = 0; i < B; i++) {
-                double e = gain * noise(pos + i - delay);
+                double e = want[i];
                 err += (y[i] - e) * (y[i] - e);
                 sig += e * e;
             }
-            if (err > 0.01 * sig) {
+            if (err > limit * sig) {
                 if (!bad_run) {
                     r.drops++;
                     if (soak) say("  %7.1f min: dropout %d\n", (pos - from) / rate / 60, r.drops);
@@ -269,10 +329,11 @@ static Result listen(IAsio* a, int in, int out, long size, double rate, double l
                     copy(0, pos - WINDOW + B, WINDOW, x.data());
                     int d = 0;
                     double g = 0;
-                    if (match(x.data(), pos - WINDOW + B, d, g) > 0.99 && d != delay) {
+                    if (match(x.data(), pos - WINDOW + B, d, g) > (r.cable ? 0.5 : 0.99) && d != delay) {
                         r.slips++;
                         say("  Timing moved from %.2f to %.2f ms.\n", 1000.0 * delay / rate, 1000.0 * d / rate);
-                        delay = d; gain = g; bad_run = 0;
+                        delay = d; shape.delay = d; bad_run = 0;
+                        if (!r.cable) shape.h[0] = (float)g;
                         if (1000.0 * d / rate > r.ms) { r.samples = d; r.ms = 1000.0 * d / rate; }
                     }
                 }
@@ -342,7 +403,7 @@ static int bye(int code) {
 }
 
 int main(int argc, char** argv) {
-    int channel = 25;
+    int channel = 0;
     double load = 0.3, secs = 20, soak = 0;
     long only = 0;
     std::string want;
@@ -356,7 +417,7 @@ int main(int argc, char** argv) {
         else if (k == "--soak") soak = atof(next().c_str());
         else if (k == "--buffer") only = atol(next().c_str());
         else if (k == "--driver") want = next();
-        else { printf("latency-test [--channel 25] [--buffer 64] [--seconds 20] [--soak MINUTES] [--load 30] [--driver NAME] [--yes]\n"); return k == "--help" ? 0 : 2; }
+        else { printf("latency-test [--channel 26] [--buffer 64] [--seconds 20] [--soak MINUTES] [--load 30] [--driver NAME] [--yes]\n"); return k == "--help" ? 0 : 2; }
     }
     char stamp[32], file[MAX_PATH + 64], path[MAX_PATH];
     time_t now = time(nullptr);
@@ -375,26 +436,30 @@ int main(int argc, char** argv) {
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
     auto found = drivers();
     if (found.empty()) { say("No ASIO driver on this PC. Install Universal Control, then try again.\n"); return bye(1); }
-    int pick = -1;
-    for (size_t i = 0; i < found.size() && pick < 0; i++) {
+    int pick = -1, fits = 0;
+    for (size_t i = 0; i < found.size(); i++) {
         std::string n = found[i].name, w = want.empty() ? "presonus" : want;
         for (auto* s : {&n, &w}) for (auto& ch : *s) ch = (char)tolower((unsigned char)ch);
-        if (n.find(w) != std::string::npos || (want.empty() && n.find("studiolive") != std::string::npos)) pick = (int)i;
+        if (n.find(w) == std::string::npos && !(want.empty() && (n.find("studiolive") != std::string::npos || n.find("studio 192") != std::string::npos))) continue;
+        if (!fits++) pick = (int)i;
     }
-    if (pick < 0) {
-        printf("Which driver is the desk?\n");
+    if (fits != 1) {
+        printf("Which one are you testing?\n");
         for (size_t i = 0; i < found.size(); i++) printf("  %d. %s\n", (int)i + 1, found[i].name.c_str());
         pick = atoi(ask("Number: ", "0").c_str()) - 1;
         if (pick < 0 || pick >= (int)found.size()) { say("No driver picked.\n"); return bye(1); }
+        printf("\n");
     }
+    bool desk = found[pick].name.find("192") == std::string::npos;  // the 24R loops inside itself, the Studio 192 needs a cable
 
     if (!quiet) {
         printf("BEFORE YOU START\n"
-               "  1. Amps and speakers OFF. In-ears OUT. This plays noise.\n"
-               "  2. Desk plugged into this PC by USB. Close Capture, Studio One and anything else using its sound.\n"
-               "  3. In Universal Control, on channel %d: input source USB, Digital Send Options Pre, fader down, muted.\n\n", channel);
-        std::string c = ask("Channel to test on (Enter for 25): ", "");
-        if (!c.empty()) channel = atoi(c.c_str());
+               "  1. Amps and speakers OFF. In-ears and headphones OFF your head. This plays noise.\n"
+               "  2. Close Capture, Studio One and anything else using its sound.\n");
+        if (desk) printf("  3. In Universal Control, on a spare channel (26 unless you say): input source USB,\n"
+                         "     Digital Send Options Pre, fader down, muted.\n\n");
+        else printf("  3. Run a cable from a line output to a LINE input (3 to 8). 48V off. Turn that input down in its own mixer.\n\n");
+        if (!channel) channel = atoi(ask(desk ? "Channel to test on (Enter for 26): " : "Which output is the cable in? (Enter for 3): ", "0").c_str());
         printf("\n  1. Quick test: every buffer size, about 2 minutes\n  2. Long test: one buffer size, looking for dropouts\n");
         if (ask("Number (Enter for 1): ", "1") == "2") {
             only = atol(ask("Buffer size, 32, 64, 128 or 256 (Enter for 64): ", "64").c_str());
@@ -404,6 +469,7 @@ int main(int argc, char** argv) {
         printf("\n");
     }
 
+    if (!channel) channel = desk ? 26 : 3;
     IAsio* a = open_driver(found[pick]);
     if (!a) return bye(1);
     long ins = 0, outs = 0, lo = 0, hi = 0, pref = 0, step = 0;
@@ -418,7 +484,14 @@ int main(int argc, char** argv) {
 
     int in = find_loop(a, (int)ins, channel - 1, pref, rate);
     if (in < 0) {
-        if (in == -1)
+        if (in == -1 && !desk) {
+            say("The noise didn't come back from output %d. Check the cable, and that the input isn't turned right down.\nIts outputs, in the driver's order:\n", channel);
+            for (long o = 0; o < outs; o++) {
+                AsioChannelInfo ci = {};
+                ci.channel = o;
+                if (!a->getChannelInfo(&ci)) say("  %ld. %.31s\n", o + 1, ci.name);
+            }
+        } else if (in == -1)
             say("The noise didn't come back. In Universal Control, check channel %d:\n"
                 "  - Input source is USB.\n"
                 "  - Digital Send Options is Pre, not Analog.\n"
@@ -426,7 +499,7 @@ int main(int argc, char** argv) {
         a->Release();
         return bye(1);
     }
-    say("Loop found:  out on USB %d, back on USB %d\n\n", channel, in + 1);
+    say("Loop found:  out on %d, back on %d\n\n", channel, in + 1);
 
     std::vector<long> sizes;
     if (only) {
@@ -468,7 +541,7 @@ int main(int argc, char** argv) {
     }
     bool unclean = false;
     for (auto& r : all) unclean |= r.ok && !r.clean;
-    if (unclean) say("\nThe noise came back changed, so dropouts can't be counted. It may be going through an EQ, a compressor or a cable.\n");
+    if (unclean) say("\nThe noise came back changed, too much to count dropouts. It may be going through an EQ, a compressor or a very noisy input.\n");
     if (best) {
         say("\nBest: %ld samples, %.2f ms, no dropouts.\n", best->size, best->ms);
         if (best->ms <= 6) say("GOOD. Fast enough for live vocals.\n");
@@ -477,7 +550,11 @@ int main(int argc, char** argv) {
     } else if (!unclean) say("\nNo size ran clean. Close other programs, plug straight into the PC (no hub), then try again.\n");
     if (all.size() == 1 && !soak && lo == hi) say("The driver only offered one size. Change it in Universal Control and run this again to compare.\n");
     say("Plugins with their own delay add to this.\n");
-    printf("\nPut channel %d's input source back to what it was.\nSaved: %s\n", channel, report ? file : "nowhere, couldn't write a file");
+    bool cable = false;
+    for (auto& r : all) cable |= r.cable;
+    if (cable) say("Measured through a cable, so this includes the converters both ways.\n");
+    if (desk) printf("\nPut channel %d's input source back to what it was.", channel);
+    printf("\nSaved: %s\n", report ? file : "nowhere, couldn't write a file");
     if (report) { fclose(report); report = nullptr; }
     return bye(best ? 0 : 3);
 }

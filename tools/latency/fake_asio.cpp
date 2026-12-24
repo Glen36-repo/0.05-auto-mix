@@ -1,5 +1,6 @@
 // A pretend ASIO driver for testing latency-test without a desk. 40 in, 40 out; each out comes back on the same in.
 // Set with environment variables: FAKE_DELAY extra samples, FAKE_TYPE sample format, FAKE_DROP a lost buffer every N,
+// FAKE_CABLE 1 filters it, moves it half a sample and adds hiss (type 19 only), FAKE_IN the input it comes back on,
 // FAKE_SLIP extra delay after 5 s, FAKE_FIXED one buffer size only, FAKE_DEAD no loop, FAKE_SDK built on Steinberg's header.
 #ifdef FAKE_SDK
 #include <windows.h>
@@ -79,7 +80,7 @@ struct Fake final : public Base {
     long start() override { run = true; th = CreateThread(nullptr, 0, body, this, 0, nullptr); return 0; }
     long stop() override { run = false; if (th) { WaitForSingleObject(th, INFINITE); CloseHandle(th); th = nullptr; } return 0; }
     void loop() {
-        long out = -1, w = bytes(type), extra = env("FAKE_DELAY", 100), drop = env("FAKE_DROP", 0), slip = env("FAKE_SLIP", 0), dead = env("FAKE_DEAD", 0);
+        long out = -1, w = bytes(type), extra = env("FAKE_DELAY", 100), drop = env("FAKE_DROP", 0), slip = env("FAKE_SLIP", 0), dead = env("FAKE_DEAD", 0), cable = env("FAKE_CABLE", 0), back = env("FAKE_IN", 0);
         for (long k = 0; k < n; k++) if (!b[k].isInput) out = k;
         const long L = 1 << 17;
         std::vector<char> line(L * w, 0);
@@ -95,10 +96,15 @@ struct Fake final : public Base {
             long d = 2 * size + extra + (k * size > 5 * 48000 ? slip : 0);
             for (long c = 0; c < n; c++) {
                 if (!b[c].isInput) continue;
-                bool on = !dead && b[c].CHNUM == b[out].CHNUM;
+                bool on = !dead && b[c].CHNUM == (back ? back - 1 : b[out].CHNUM);
                 for (long i = 0; i < size; i++) {
                     char* to = (char*)b[c].buffers[h] + i * w;
-                    if (on) memcpy(to, &line[((k * size + i - d) & (L - 1)) * w], w); else memset(to, 0, w);
+                    if (on && cable) {
+                        static const float t[5] = {0.08f, 0.45f, 0.45f, -0.12f, 0.05f};
+                        float y = 0;
+                        for (int j = 0; j < 5; j++) y += t[j] * ((float*)line.data())[(k * size + i - d - j + 2 + L) & (L - 1)];
+                        *(float*)to = y * 0.7f + ((rand() % 2001) - 1000) * 2e-7f;
+                    } else if (on) memcpy(to, &line[((k * size + i - d) & (L - 1)) * w], w); else memset(to, 0, w);
                 }
             }
             cb->bufferSwitch(h, (decltype(b[0].isInput))1);
