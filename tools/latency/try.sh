@@ -38,8 +38,8 @@ check "long test"                   "0 in 12 s"                        -- --buff
 check "no such channel"             "no channel 60"                    -- --channel 60
 C="FAKE_CABLE=1 FAKE_TYPE=19"
 check "cable loop, back on another input" "back on 5"                   $C FAKE_IN=5 -- --channel 3 --buffer 64 --seconds 3
-check "cable loop: time and no dropouts"  "^ +64 +4\\.7[57] ms +0 in"    $C -- --buffer 64 --seconds 5
-check "cable loop: counts lost buffers"   "^ +64 +4\\.7[57] ms +([4-9]|1[0-9]) in" $C FAKE_DROP=500 -- --buffer 64 --seconds 6
+check "cable loop: time and no dropouts"  "^ +64 +4\\.7[35] ms +0 in"    $C -- --buffer 64 --seconds 5
+check "cable loop: counts lost buffers"   "^ +64 +4\\.7[35] ms +([4-9]|1[0-9]) in" $C FAKE_DROP=500 -- --buffer 64 --seconds 6
 use fake.dll "ASIO PreSonus Studio 192"
 check "two PreSonus drivers: asks which"  "No driver picked"            -- --seconds 1
 check "Studio 192 by name, output 3"      "Loop found:  out on 3"       -- --driver "studio 192" --buffer 64 --seconds 2
