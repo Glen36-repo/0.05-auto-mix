@@ -17,8 +17,8 @@ OUT.mkdir(exist_ok=True, parents=True)
 EXE = OUT / "studio-check.exe"
 WIN = sys.platform == "win32"
 cxx = os.environ.get("CXX", "x86_64-w64-mingw32-g++")
-subprocess.run([cxx, "-O2", "-std=c++17", "-static", "-s", "-Wall", "-Wextra", "-Wno-missing-field-initializers", "studio_check.cpp",
-                "-o", str(EXE), "-lz", "-lws2_32", "-liphlpapi"], cwd=HERE, check=True)
+subprocess.run([cxx, "-O2", "-std=c++17", "-static", "-s", "-Wall", "-Wextra", "-Wno-missing-field-initializers",
+                "studio_check.cpp", "-o", str(EXE), "-lz", "-lws2_32", "-liphlpapi"], cwd=HERE, check=True)
 env = None if WIN else {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "WINEDEBUG": "-all",
                         "WINEPREFIX": os.environ.get("WINEPREFIX", "/tmp/lt-wine")}
 
@@ -26,7 +26,8 @@ env = None if WIN else {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], 
 def run(*args: str) -> tuple[str, str]:
     for f in OUT.glob("*.txt"):
         f.unlink()
-    r = subprocess.run([*([] if WIN else ["wine"]), str(EXE), *args], env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    r = subprocess.run([*([] if WIN else ["wine"]), str(EXE), *args], env=env, capture_output=True, text=True, timeout=120,
+                       stdin=subprocess.DEVNULL)
     files = list(OUT.glob("*.txt"))
     return r.stdout, files[0].read_text("latin1") if files else ""
 
@@ -59,9 +60,11 @@ for chunked in (True, False):
     stop.set()
     how = "in pieces" if chunked else "in one go"
     check(f"reads the settings {how}", f"got {len(desk.values) - 1} settings" in out, out)
-    check("sees a fader and a monitor send move", "line/ch1/aux3" in out and "fader block 0/0 no. 1" in out and "YES." in out, out)
+    check("sees a fader and a monitor send move",
+          "line/ch1/aux3" in out and "fader block 0/0 no. 1" in out and "YES." in out, out)
     check("meters", "meters are coming" in out, out)
-    check("names in the file, access code not", 'line/ch1/username = "STEW"' in rep and "SECRET" not in rep + out and "permissions" not in rep, rep)
+    check("names in the file, access code not",
+          'line/ch1/username = "STEW"' in rep and "SECRET" not in rep + out and "permissions" not in rep, rep)
     check("never wrote to it", desk.writes == [], str(desk.writes))
     desk.stop()
 
