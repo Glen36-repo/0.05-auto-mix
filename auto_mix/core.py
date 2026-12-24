@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import logging
 import queue
+import re
 import secrets
 import threading
 import time
@@ -58,6 +59,7 @@ class Plan:
     warnings: list[str] = field(default_factory=list)
     off: dict[str, float] = field(default_factory=dict)
     faders: dict[str, float] = field(default_factory=dict)
+    pans: dict[str, float] = field(default_factory=dict)  # these glide with the faders
     on: dict[str, float] = field(default_factory=dict)
     done: str = ""
     go: str = ""  # what the yes button says
@@ -67,13 +69,19 @@ class Plan:
 
     @property
     def writes(self) -> dict[str, float]:
-        return self.off | self.faders | self.on
+        return self.off | self.faders | self.pans | self.on
 
 
 def db_text(db: float) -> str:
     if db <= OFF_DB + 0.5:
         return "Off"
     return "0.0 dB" if abs(db) < 0.05 else f"{db:+.1f} dB".replace("-", "\u2212")
+
+
+def pan_text(raw: float) -> str:
+    """0 is hard left, 1 hard right: L 100, C, R 40."""
+    n = round((raw - 0.5) * 200)
+    return "C" if n == 0 else f"{'L' if n < 0 else 'R'} {abs(n)}"
 
 
 class AutoMix:
@@ -139,6 +147,7 @@ class AutoMix:
         # what feeds the sub and bass cab from a part that only plays through them
         ok |= {f"line/ch{c}/aux{m['mix']}" for p in s.parts if p.get("sub_only") for c in p["channels"] for m in s.low_mixes}
         ok |= {f"line/ch{c}/lr" for c in self._noise_channels()}  # speaker check
+        ok |= {k for p in s.parts if (k := self._pan_key(p))}  # only when a preset is put on the desk, or undone
         return key in ok or self.tuner.may_write(key)
 
     def _noise_channels(self) -> list[int]:
@@ -150,6 +159,14 @@ class AutoMix:
             return [f"line/ch{c}/volume" for c in part["channels"]]
         return [f"line/ch{c}/aux{m['mix']}" for c in part["channels"] for m in self.settings.low_mixes
                 if self.link.get(f"line/ch{c}/aux{m['mix']}") > 0.01] or [self._level_key(part, pa)]
+
+    def _pan_key(self, part: dict[str, Any]) -> str | None:
+        """The part's pan in Main. None for a linked pair: there it's the spread, and it's left alone."""
+        ch = part["channels"]
+        return f"line/ch{ch[0]}/pan" if len(ch) == 1 and self.link.get(f"line/ch{ch[0]}/link") < 0.5 else None
+
+    def _pans_now(self) -> dict[str, float]:
+        return {k: round(self.link.get(k), 5) for p in self.settings.parts if (k := self._pan_key(p)) and k in self.link.state}
 
     def _masters(self, pa: str) -> list[str]:
         """What sets the overall level: Main, and on our own PA the sub and bass cab with it."""
@@ -313,7 +330,8 @@ class AutoMix:
         tonight = self._tonight(preset, pa)
         saved = tonight or preset["learned"].get(pa)
         if not saved:
-            plan.warnings.append(f"{preset['name']} has no mix saved for {PAS[pa]} yet, so only mutes change. Faders stay.")
+            plan.warnings.append(f"{preset['name']} has no mix saved for {PAS[pa]} yet, so only mutes change. "
+                                 "Faders and pans stay.")
             return
         for p in self.settings.parts:
             if p["id"] in preset["mutes"]:
@@ -327,6 +345,16 @@ class AutoMix:
                 plan.faders[key] = want
                 if key == self._level_key(p, pa):
                     plan.lines.append(f"{p['name']}: {db_text(fader_db(now))} to {db_text(fader_db(want))}")
+        for p in self.settings.parts:
+            pan = self._pan_key(p)
+            side = saved.get("pans", {}).get(pan)
+            if pan is None or side is None or p["id"] in preset["mutes"] or abs(side - self.link.get(pan)) < 0.003:
+                continue
+            plan.pans[pan] = side
+            plan.lines.append(f"{p['name']} pan: {pan_text(self.link.get(pan))} to {pan_text(side)}")
+        if "pans" not in saved:
+            plan.warnings.append(f"{preset['name']} was saved before pans were kept, so pans stay. "
+                                 "Set them on the desk, then Learn.")
         names = {MAIN: "Main"} | {f"aux/ch{m['mix']}/volume": m["name"] for m in self.settings.low_mixes}
         for key in self._masters(pa):
             want = saved["faders"].get(key)
@@ -474,10 +502,14 @@ class AutoMix:
                     missing.append(p["name"])
                 else:
                     targets[p["id"]] = round(max(TARGET_MIN, min(TARGET_MAX, level - line)) * 2) / 2
-            learned = {"at": time.time(), "faders": self._faders_now(), "heard": sorted(targets)}
+            pans: dict[str | None, float] = {k: v for k, v in self._pans_now().items()}
+            learned = {"at": time.time(), "faders": self._faders_now(), "pans": pans, "heard": sorted(targets)}
             mutes = [x["id"] for x in self.settings.parts + self.settings.extras if self.desk_muted(x)]
             plan = Plan(f"Save this mix as {preset['name']}, {PAS[pa]}?", done=f"Learned {preset['name']} for {PAS[pa]}.")
             plan.lines.append(f"Faders and mutes as they are now ({len(mutes)} muted)")
+            sides = [f"{p['name']} {pan_text(v)}" for p in self.settings.parts
+                     if (v := pans.get(self._pan_key(p))) is not None and pan_text(v) != "C"]
+            plan.lines.append("Pans: " + ", ".join([*sides, "the rest in the centre"] if sides else ["all in the centre"]))
             names = {p["id"]: p["name"] for p in self.settings.parts}
             plan.lines += [f"{names[i]}: target {db_text(t)}" for i, t in targets.items()]
             if missing:
@@ -539,6 +571,8 @@ class AutoMix:
                     continue
                 if self._is_fader(k):
                     plan.faders[k] = v
+                elif k.endswith("/pan"):
+                    plan.pans[k] = v
                 else:
                     quieter = v > 0.5 if k.endswith("/mute") else v < now if k.startswith("geq/") else v < 0.5
                     (plan.off if quieter else plan.on)[k] = v
@@ -790,7 +824,7 @@ class AutoMix:
             self.say((c.reason or "Soundcheck stopped.") + " Control is off.")
             return
         pa = self.pa
-        self.settings.preset["tonight"][pa] = {"at": time.time(), "faders": self._faders_now(),
+        self.settings.preset["tonight"][pa] = {"at": time.time(), "faders": self._faders_now(), "pans": self._pans_now(),
                                                "level": c.overall.now if c.overall else None}
         self.settings.save()
         short = [p.name for p in c.active if p.short]
@@ -1034,14 +1068,38 @@ class AutoMix:
     def _apply(self, plan: Plan, before: dict[str, Any] | None) -> None:
         """Runs in its own thread. `before`: settings to put back on Undo (None when this is an undo)."""
         old = {k: self.link.get(k) for k in plan.writes}
+        others = self._other_pans(self.link.state, plan.pans)
         for k in plan.writes:
             if not self.allowed(k):
                 raise Refused(f"Refused: {k} is not something this app may change.")
         self._cancel.clear()
         self.busy = plan.done or "changing the desk"
-        threading.Thread(target=self._work, args=(plan, old, before), name="desk-change", daemon=True).start()
+        threading.Thread(target=self._work, args=(plan, old, before, others), name="desk-change", daemon=True).start()
 
-    def _work(self, plan: Plan, old: dict[str, float], before: dict[str, Any] | None) -> None:
+    @staticmethod
+    def _other_pans(state: dict[str, Any], pans: dict[str, float]) -> dict[str, float]:
+        """Every other pan on the channels about to be panned, such as theirs in a stereo monitor mix."""
+        channels = tuple(k.removesuffix("pan") for k in pans)
+        return {k: float(v) for k, v in state.items() if channels and k.startswith(channels) and k not in pans
+                and re.search(r"/aux[^/]*pan", k) and isinstance(v, int | float)}
+
+    def _monitors_followed(self, plan: Plan, old: dict[str, float], others: dict[str, float]) -> str:
+        """If the desk turned monitor pans along with ours, put ours back. Returns what to say, or nothing."""
+        if not plan.pans or not others:
+            return ""
+        real = self.link.fetch_state()
+        if not any(abs(float(real.get(k, v)) - v) > 0.003 for k, v in others.items()):
+            return ""
+        for k in plan.pans:
+            self.link.write(k, old[k])
+        time.sleep(0.3)
+        real = self.link.fetch_state()
+        still = [k for k, v in others.items() if abs(float(real.get(k, v)) - v) > 0.003]
+        log.warning("monitor pans followed Main's: %s", still or "all back")
+        return " Pans were put back: on this desk they turn the monitors' pans too." + (
+            " Check the stereo monitor mixes, some pans there didn't come back." if still else "")
+
+    def _work(self, plan: Plan, old: dict[str, float], before: dict[str, Any] | None, others: dict[str, float]) -> None:
         sent: dict[str, float] = {}
         try:
             if before is not None and plan.writes:
@@ -1051,8 +1109,8 @@ class AutoMix:
                 self.link.write(k, v)
                 sent[k] = v
                 time.sleep(pace)
-            held = self._glide(plan.faders)
-            sent |= {k: v for k, v in plan.faders.items() if k not in held}
+            held = self._glide(plan.faders | plan.pans)
+            sent |= {k: v for k, v in (plan.faders | plan.pans).items() if k not in held}
             if self._cancel.is_set():
                 return
             for k, v in plan.on.items():
@@ -1064,7 +1122,9 @@ class AutoMix:
             with self._lock:
                 plan.then()
             wrong = self._check(sent)
+            followed = self._monitors_followed(plan, old, others)
             note = f" {len(held)} fader(s) moved by hand were left alone." if held else ""
+            note += followed
             if wrong:
                 which = ", ".join(wrong[:4])
                 self.say(f"The desk didn't take {len(wrong)} of {len(sent)} changes: {which}. Check the desk.{note}")
@@ -1144,6 +1204,7 @@ class AutoMix:
             pa = self.pa
             measured, line = self._measure(pa) if known else ({}, None)
             preset = s.preset
+            learned, tonight = preset["learned"].get(pa), self._tonight(preset, pa)
             parts = []
             for p in s.parts:
                 level, secs = measured.get(p["id"], (None, 0.0))
@@ -1163,18 +1224,20 @@ class AutoMix:
                               else "playing")  # playing, but not enough of the band to compare with
                 else:
                     status = "on target" if abs(now - target) <= ON_TARGET_DB else "low" if now < target else "high"
-                key = self._level_key(p, pa)
+                key, pan = self._level_key(p, pa), self._pan_key(p)
+                pan_now = link.state.get(pan) if pan else None
+                pan_saved = ((tonight or learned or {}).get("pans") or {}).get(pan)
                 parts.append({"id": p["id"], "name": p["name"], "kind": p["kind"], "channels": p["channels"], "target": target,
                               "now": now, "heard_s": round(secs, 1), "status": status,
                               "muted_in_preset": want_mute, "muted_on_desk": muted,
                               "desk_db": round(self._db(key), 1) if known else None,
-                              "desk_is": "fader" if key.endswith("/volume") else "sub send"})
+                              "desk_is": "fader" if key.endswith("/volume") else "sub send",
+                              "pan": None if pan_now is None else pan_text(float(pan_now)),
+                              "pan_saved": None if pan_saved is None else pan_text(pan_saved)})
             extras = [{"id": x["id"], "name": x["name"], "muted_in_preset": x["id"] in preset["mutes"],
                        "muted_on_desk": known and self.desk_muted(x)} for x in s.extras]
             low = [{"id": m["id"], "name": m["name"], "muted": link.get(f"aux/ch{m['mix']}/mute") > 0.5,
                     "db": round(self._db(f"aux/ch{m['mix']}/volume"), 1) if known else None} for m in s.low_mixes]
-            learned = preset["learned"].get(pa)
-            tonight = self._tonight(preset, pa)
             mic = s.d["mic"]
             level = self.mic_level()
             taken = {c for x in s.parts + s.extras for c in x.get("channels", [])}

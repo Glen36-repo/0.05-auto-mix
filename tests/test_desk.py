@@ -78,8 +78,8 @@ def test_nothing_is_written_by_looking(desk):
 
 @pytest.mark.parametrize("key", ["line/ch1/preampgain", "line/ch1/48v", "line/ch1/aux3", "line/ch1/aux12_pan",
                                  "line/ch1/assign_aux3", "aux/ch3/mute",
-                                 "aux/ch3/volume", "aux/ch11/auxpremode", "main/ch1/mute", "line/ch1/pan",
-                                 "global/auxmutemode"])
+                                 "aux/ch3/volume", "aux/ch11/auxpremode", "main/ch1/mute", "line/ch1/aux3_pan",
+                                 "line/ch1/stereopan", "global/auxmutemode"])
 def test_gain_phantom_monitors_and_routing_can_never_be_written(desk, key):
     ln = link(desk, allowed=lambda k: True)  # even if the app's own list said yes
     with pytest.raises(WriteRefused):

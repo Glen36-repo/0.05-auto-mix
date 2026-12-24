@@ -24,7 +24,7 @@ All written on the real desk, checked with a second connection and put back (22 
 | `aux/ch11`, `12` `/mute`, `/volume` | sub / cab mute and master |
 | `fxreturn/chN/mute` | reverb, delay |
 | `main/ch1/volume` | overall level |
-| `line/chN/pan` | 0 to 1. JAMIE GTR is 0, CHRIS GTR is 1 (read only) |
+| `line/chN/pan` | 0 to 1. JAMIE GTR is 0, CHRIS GTR is 1. **Read only so far: writing it (app 0.5.0) is not tried on the real desk yet** |
 
 ### Gain reduction (not decoded yet)
 Comes as `MS` / `redu`, about 20 a second, same layout as `levl`. PreSonus doesn't document it and neither open project decodes it. `/api/reduction` on the running app gives the latest as it came, next to the levels. To find Main's: PC music on, Main compressor on, pull the threshold down in Universal Control and see which value follows its meter.
@@ -58,6 +58,7 @@ On channel 22, named REF MIC (Glen, 23/12/2026; SPARE was the first idea). 48V o
 PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes there: in-ears out.
 
 ## Still to test
+- **Pans** (app 0.5.0): writing `line/chN/pan`, and whether it turns the pans in the stereo monitor mixes (Glen IEM, J Mon). Amps off.
 1. Pull the network cable during a soundcheck, plug it back in.
 2. 2 hours connected. Many fader writes for 10 minutes.
 3. Is a Main / aux master fader's scale the same as a channel's?

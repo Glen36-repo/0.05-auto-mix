@@ -123,7 +123,7 @@ def analyse(frames: list[dict[str, float]], parts: list[dict[str, Any]], frame_s
             finds.append({"id": "pan", "value": round((a["pan"] + b["pan"] - 1.0) * 10, 1), "moves": {}, "now": {},
                           "title": "The guitars aren\u2019t panned evenly",
                           "fix": f"{a['name']} is at {a['pan'] * 100:.0f} %, {b['name']} at {b['pan'] * 100:.0f} %. "
-                                 "Even would add up to 100. This version doesn\u2019t change panning."})
+                                 "Even would add up to 100. Set them on the desk, then Learn keeps them in the preset."})
     else:
         for p in guitars:
             level_find(p)

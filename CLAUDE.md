@@ -3,7 +3,7 @@
 Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Scope: `docs/SCOPE.md`. Desk facts: `docs/DESK.md`.
 
 ## Rules that must not be loosened
-- Never write preamp gain, 48V, monitor mixes (every aux except 11 and 12), channel or Main EQ, compression, pan or any mute on Main. The GEQs on our own speakers are the one exception (Glen, 23/12/2026): bands and on / off only, only from Tune PA. What it suggests is 6 dB down and 3 dB up at most. `FORBIDDEN` in `desk/link.py` is the backstop; `AutoMix.allowed` is the short list. A new kind of write needs Glen's OK, a pretend-desk test, then a test on the real desk with amps off.
+- Never write preamp gain, 48V, monitor mixes (every aux except 11 and 12), channel or Main EQ, compression, a pan in any mix or any mute on Main. The GEQs on our own speakers are the one exception (Glen, 23/12/2026): bands and on / off only, only from Tune PA. What it suggests is 6 dB down and 3 dB up at most. `FORBIDDEN` in `desk/link.py` is the backstop; `AutoMix.allowed` is the short list. A part's pan in Main (`line/chN/pan`) is allowed since 24/12/2026 (Glen), only when a preset goes on the desk or is undone, never in a soundcheck, and never for a linked pair. A new kind of write needs Glen's OK, a pretend-desk test, then a test on the real desk with amps off.
 - Starts View only. PA, preset, soundcheck, speaker check and Tune PA are shown and confirmed first. STOP always works.
 - Faders move by themselves only while a soundcheck runs: 6 dB either way at most. After it locks, nothing does. No live vocal riding.
 - Quieter things first, faders next, louder things last.
@@ -24,6 +24,7 @@ Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Sc
 - BASS on our PA is set by its sends to 11 and 12 while those are Pre1, by its channel fader once they are Post.
 - Tune PA's noise is played by the open window, not the app: `noise.js` says `noise_playing` once a band is sounding, and `tuner.py` waits for it.
 - Tune PA's levels have every fader on the noise's way taken off (`_base`), so PC music's level doesn't matter. The drums share tops and sub, the bass shares sub and cab: only those pairs can cancel.
+- Nobody knows yet if a pan in Main turns the pans in stereo monitor mixes. `_monitors_followed` reads the desk after each pan change and puts ours back if so.
 - Undo puts settings back too. Anything saved for keeps (venue GEQs, mic, usual levels) has to be left out of that, in `AutoMix.undo`.
 - The desk's address changes. Find it by broadcast.
 - The desk repeats our own fader moves back, exactly and in order, but sometimes seconds late. `Echoes` in `soundcheck.py` tells those from a hand on the fader. The pretend desk does the same (`lag`, `stall`).

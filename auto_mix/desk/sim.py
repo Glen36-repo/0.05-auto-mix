@@ -44,6 +44,8 @@ def start_values() -> dict[str, Any]:
               pre + "preampgain": .2, pre + "pan": {7: 0.0, 8: 1.0, 9: 0.0, 10: 1.0, 23: 0.0, 24: 1.0}.get(c, .5)}
         for a in range(1, 17):
             s[pre + f"assign_aux{a}"] = 1.0
+            if a in (3, 9):  # stereo monitor mixes, with pans of their own
+                s[pre + f"aux{a}_pan"] = 0.5
             s[pre + f"aux{a}"] = {11: SUB_SEND, 12: CAB_SEND}.get(a, {}).get(c, 0.0)
     for a in range(1, 17):
         s |= {f"aux/ch{a}/username": {11: "sub", 12: "Bass Cab", 3: "Glen IEM"}.get(a, f"Aux {a}"),
@@ -100,6 +102,7 @@ class FakeDesk:
         self.dead_speakers: set[str] = set()  # left | right | sub | cab
         self.amps: dict[str, float] = {}  # a speaker turned up or down at its amp, dB
         self.flipped: set[str] = set()  # speakers wired back to front
+        self.pans_follow = False  # True: a pan in Main turns the pans in stereo monitor mixes too
         self.ignore: set[str] = set()  # keys the desk takes but does nothing with
         self._rng = random.Random(seed)
         self._clients: dict[socket.socket, tuple[str, int] | None] = {}
@@ -201,6 +204,8 @@ class FakeDesk:
         if m := re.fullmatch(r"geq/ch(\d+)/(gain\d+|on)", key):
             twins = [b if a == int(m[1]) else a for a, b in self.geq_pairs if int(m[1]) in (a, b)]
             return [key] + [f"geq/ch{t}/{m[2]}" for t in twins]
+        if self.pans_follow and re.fullmatch(r"line/ch\d+/pan", key):
+            return [key] + [k for k in self.values if k.startswith(key.removesuffix("pan") + "aux") and k.endswith("_pan")]
         m = re.fullmatch(r"line/ch(\d+)/(volume|mute|lr|assign_aux\d+|aux\d+)", key)
         if not m or self.values[f"line/ch{m[1]}/link"] < 0.5:
             return [key]

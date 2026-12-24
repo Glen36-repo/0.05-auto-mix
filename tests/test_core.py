@@ -339,3 +339,89 @@ def test_adding_keys_needs_no_code(app, tmp_path):
     check(d)
     app.settings.d = d
     assert part(app, "keys")["target"] == -8.5 and app.allowed("line/ch15/volume")
+
+
+# ------------------------------------------------------------------ pans
+
+def _pan_scene(app, desk) -> None:
+    """Learn Full band with the guitars wide, then Acoustic with ACOUSTIC to one side."""
+    do(app, lambda: app.ask_pa("house")) if app.desk_pa() != "house" else None
+    app.ask_learn()
+    app.confirm(app.snapshot()["ask"]["token"])
+    app.ask_preset("acoustic")
+    desk.move("line/ch11/pan", 0.7)
+    desk.move("line/ch2/pan", 0.3)
+    wait(lambda: abs(app.link.get("line/ch2/pan") - 0.3) < 1e-3, what="pan seen")
+    app.ask_learn()
+    lines = app.snapshot()["ask"]["lines"]
+    assert any(x.startswith("Pans: CHRIS L 40") and "ACOUSTIC R 40" in x for x in lines), lines
+    app.confirm(app.snapshot()["ask"]["token"])
+
+
+def test_each_preset_brings_its_own_pans_and_undo_puts_them_back(app, desk):
+    _pan_scene(app, desk)
+    app.set_control(True)
+    monitors = {k: v for k, v in desk.values.items() if k.endswith("_pan")}
+    do(app, lambda: app.ask_preset("full"))
+    assert desk.values["line/ch11/pan"] == pytest.approx(0.5, abs=1e-3)
+    assert desk.values["line/ch2/pan"] == pytest.approx(0.5, abs=1e-3)
+    assert desk.values["line/ch7/pan"] == 0.0 and "didn't" not in app.message
+    do(app, lambda: app.ask_preset("acoustic"))
+    assert desk.values["line/ch2/pan"] == pytest.approx(0.3, abs=1e-3)
+    app.undo()
+    wait(lambda: not app.busy, what="undone")
+    assert desk.values["line/ch2/pan"] == pytest.approx(0.5, abs=1e-3)
+    assert app.settings.active == "full"
+    assert {k: v for k, v in desk.values.items() if k.endswith("_pan")} == monitors
+
+
+def test_pans_are_kept_for_each_pa(app, desk):
+    _pan_scene(app, desk)
+    assert "house" in app.settings.preset["learned"] and "own" not in app.settings.preset["learned"]
+    assert app.settings.preset["learned"]["house"]["pans"]["line/ch2/pan"] == pytest.approx(0.3, abs=1e-3)
+
+
+def test_if_the_monitors_turn_too_the_pans_go_back_and_it_says_so(app, desk):
+    _pan_scene(app, desk)
+    desk.pans_follow = True
+    for k in [k for k in desk.values if k.startswith(("line/ch2/", "line/ch11/")) and k.endswith("_pan")]:
+        desk.move(k, desk.values[k.split("aux")[0] + "pan"])
+    wait(lambda: abs(app.link.get("line/ch2/aux3_pan") - 0.3) < 1e-3, what="monitor pan seen")
+    app.set_control(True)
+    do(app, lambda: app.ask_preset("full"))
+    assert desk.values["line/ch2/pan"] == pytest.approx(0.3, abs=1e-3)
+    assert desk.values["line/ch2/aux3_pan"] == pytest.approx(0.3, abs=1e-3)
+    assert "Pans were put back" in app.message and "didn't come back" not in app.message
+
+
+def test_linked_pairs_and_monitor_pans_can_never_be_written(app, desk):
+    assert app.allowed("line/ch1/pan") and not app.allowed("line/ch9/pan") and not app.allowed("line/ch4/pan")
+    for key in ("line/ch1/aux3_pan", "line/ch1/stereopan", "aux/ch3/pan", "main/ch1/pan", "fxreturn/ch1/pan", "line/ch9/pan"):
+        with pytest.raises(PermissionError):
+            app.link.write(key, 0.5)
+    desk.move("line/ch1/link", 1.0)  # linked on the desk later
+    wait(lambda: app.link.get("line/ch1/link") > 0.5, what="link seen")
+    assert not app.allowed("line/ch1/pan")
+
+
+def test_a_mix_saved_without_pans_leaves_them_alone(app, desk):
+    _pan_scene(app, desk)
+    del app.settings.d["presets"]["full"]["learned"]["house"]["pans"]
+    desk.move("line/ch1/volume", 0.5)
+    wait(lambda: abs(app.link.get("line/ch1/volume") - 0.5) < 1e-3, what="fader seen")
+    app.set_control(True)
+    app.ask_preset("full")
+    ask = app.snapshot()["ask"]
+    assert any("before pans were kept" in w for w in ask["warnings"]) and not any("pan:" in x for x in ask["lines"])
+    app.confirm(ask["token"])
+    wait(lambda: not app.busy, what="done")
+    assert desk.values["line/ch2/pan"] == pytest.approx(0.3, abs=1e-3)
+
+
+def test_the_strip_shows_the_pan_and_what_the_preset_has(app, desk):
+    _pan_scene(app, desk)
+    by = {p["id"]: p for p in app.snapshot()["parts"]}
+    assert (by["chris"]["pan"], by["chris"]["pan_saved"]) == ("L 40", "L 40")
+    assert by["jamie_gtr"]["pan"] == "L 100" and by["drums"]["pan"] is None
+    desk.move("line/ch2/pan", 0.5)
+    wait(lambda: {p["id"]: p for p in app.snapshot()["parts"]}["chris"]["pan"] == "C", what="pan shown")

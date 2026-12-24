@@ -46,17 +46,19 @@ function makeStrip(p) {
   const cap = el('div', 'cap');
   const show = (v) => { put($('.big', s), num(v)); cap.style.bottom = `calc(${pos(v)} - 14px)`; };
   f.append(el('div', 'slot'), mark, m.box, i, cap); s.meter = m;
-  const now = el('div', 'row'), dk = el('div', 'row');
+  const now = el('div', 'row'), dk = el('div', 'row'), pan = el('div', 'row'); pan.append(el('span', '', 'Pan'), el('b'));
   now.append(el('span', '', 'Now'), el('b')); dk.append(el('span'), el('b'));
   const mute = el('button', 'mute', 'MUTE'); mute.type = 'button'; mute.onclick = () => act('mute', { id: p.id });
   mute.setAttribute('aria-label', 'Mute ' + p.name + ' in this preset');
-  s.append(f, now, dk, el('div', 'chip'), mute);
+  s.append(f, now, dk, pan, el('div', 'chip'), mute);
   s.update = (q) => {
     if (dragging !== q.id) { i.value = q.target; show(q.target); }
     const off = q.now !== null && q.status !== 'on target';
     mark.hidden = q.now === null; if (q.now !== null) mark.style.bottom = pos(q.now); mark.classList.toggle('bad', off);
     put($('b', now), q.now === null ? '\u2013' : num(q.now));
     put($('span', dk), q.desk_is === 'sub send' ? 'Sub' : 'Desk'); put($('b', dk), desk(q.desk_db));
+    const turned = q.pan !== null && q.pan_saved !== null && q.pan !== q.pan_saved && !q.muted_in_preset;
+    put($('b', pan), q.pan === null ? '\u2013' : q.pan); pan.classList.toggle('turned', turned); pan.title = turned ? `The preset has ${q.pan_saved}` : q.pan === null ? 'A stereo pair: left alone' : 'In Main, on the desk';
     const diff = q.now === null ? 0 : Math.abs(q.now - q.target).toFixed(1);
     const [text, cls] = { 'on target': ['ON TARGET', 'ok'], low: ['LOW ' + diff, 'warn'], high: ['HIGH ' + diff, 'warn'], muted: ['MUTED', ''], 'no signal': ['NO SIGNAL', ''], 'fader down': ['FADER DOWN', ''], playing: ['PLAYING', ''], hiss: ['HISS. MIC OFF?', 'warn'],
       'desk muted': ['MUTED ON DESK', 'warn'], 'desk on': ['ON AT DESK', 'warn'], 'still in sub': ['STILL IN SUB', 'warn'], 'no desk': ['NO DESK', ''] }[q.status];

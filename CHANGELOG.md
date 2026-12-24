@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 (24/12/2026)
+- **Pans are part of a preset**, separately for 0.05 FOH and House FOH. Learn saves them, a finished soundcheck keeps them in tonight's mix, putting a preset on the desk sets them with the faders, and Undo puts them back.
+- They never move during a soundcheck.
+- Each strip shows its pan. Yellow: the desk isn't where the preset has it.
+- Linked pairs (DRUMS) are left alone.
+- Monitor pans are never written. The app also reads the desk after every pan change: if the monitors' pans turned too, it puts the pans back and says so.
+- A mix saved by an older version has no pans in it, so pans stay until you Learn it again.
+- Pretend desk only so far.
+
 ## 0.4.0 (23/12/2026)
 - **Match the speakers** (Tune PA page), worked out from the same measurement:
   - Right against left, overall and for the lows, mids and highs.
