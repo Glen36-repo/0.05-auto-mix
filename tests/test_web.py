@@ -103,6 +103,17 @@ def test_the_screen(app, url, desk):
         page.get_by_label("STEW target in dB").focus()
         page.keyboard.press("ArrowUp")
         wait(lambda: app.settings.preset["targets"]["own"]["stew"] == -1.0)
+        # the wheel moves the fader it's over, and only that one
+        chris = app.settings.preset["targets"]["own"]["chris"]
+        page.locator(".strip .fader").nth(0).hover()
+        for _ in range(4):
+            page.mouse.wheel(0, 100)
+        wait(lambda: app.settings.preset["targets"]["own"]["stew"] == -3.0)
+        page.mouse.wheel(0, -200)
+        page.locator(".strip .fader").nth(1).hover()
+        page.mouse.wheel(0, -100)
+        wait(lambda: app.settings.preset["targets"]["own"]["chris"] == chris + 0.5)
+        assert app.settings.preset["targets"]["own"]["stew"] == -2.0
         page.locator("#saveas").click()
         page.get_by_label("Name").fill("Pub")
         page.keyboard.press("Enter")

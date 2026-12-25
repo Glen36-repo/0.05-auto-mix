@@ -8,6 +8,20 @@ export const el = (tag, cls, text) => { const e = document.createElement(tag); i
 export const put = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 export const btn = (text, click, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = click; return b; };
 
+// The scroll wheel over something: calls move with how many clicks, up is positive. A scroll that started somewhere
+// else carries on scrolling, so running down a page doesn't move what it passes.
+let over = null, at = 0, part = 0;
+document.addEventListener('wheel', (e) => { const t = performance.now(); if (t - at > 250) { over = null; part = 0; } else if (over === null) over = document; at = t; }, { capture: true, passive: true });
+export const wheel = (box, move) => box.addEventListener('wheel', (e) => {
+  if (over === document || e.ctrlKey) return;
+  if (over !== box) { over = box; part = 0; }
+  e.preventDefault();
+  part += Math.max(-3, Math.min(3, -(e.deltaY || (e.shiftKey ? e.deltaX : 0)) / (e.deltaMode === 1 ? 3 : e.deltaMode === 2 ? 1 : 100)));
+  const n = Math.trunc(part + Math.sign(part) * 0.01);
+  part -= n;
+  if (n) move(n);
+}, { passive: false });
+
 let draw = () => {};
 export const onDraw = (f) => { draw = f; };
 export async function act(name, body = {}) {

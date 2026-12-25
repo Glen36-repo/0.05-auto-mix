@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.1 (25/12/2026)
+- The scroll wheel moves the target fader it's over, half a dB a click. Like dragging it, this changes the target, not the desk.
+
 ## 0.5.0 (24/12/2026)
 - **Pans are part of a preset**, separately for 0.05 FOH and House FOH. Learn saves them, a finished soundcheck keeps them in tonight's mix, putting a preset on the desk sets them with the faders, and Undo puts them back.
 - They never move during a soundcheck.

@@ -4,12 +4,12 @@ import { drawSoundcheck } from './soundcheck.js';
 import { drawAnalyse } from './analyse.js';
 import { drawTune } from './tune.js';
 import { playNoise } from './noise.js';
-import { $, LO, HI, act, buttons, el, num, onDraw, page, pos, put } from './common.js';
+import { $, LO, HI, act, buttons, el, num, onDraw, page, pos, put, wheel } from './common.js';
 const OFF = -83;
 const desk = (v) => v === null ? '\u2013' : v <= OFF ? 'Off' : num(v);
 const when = (s) => new Date(s * 1000).toLocaleString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const clock = (s) => new Date(s * 1000).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
-let S = null, dragging = null, asked = null, error = '', errorAt = 0, view = 'mix';
+let S = null, dragging = null, wheeled = null, asked = null, error = '', errorAt = 0, view = 'mix';
 onDraw((d, problem) => { if (problem === undefined) { error = ''; draw(d); } else { error = problem; errorAt = Date.now(); if (S) draw(S); } });
 
 // A live meter: -60 to 0 dBFS. Jumps up at once, falls 30 dB a second, and holds the peak for a second.
@@ -43,6 +43,13 @@ function makeStrip(p) {
   i.setAttribute('aria-label', p.name + ' target in dB against the whole band');
   i.oninput = () => { dragging = p.id; show(+i.value); };
   i.onchange = () => { dragging = null; act('target', { id: p.id, db: +i.value }); };
+  wheel(f, (n) => {                    // sent once the wheel stops, or moves on to another fader
+    if (wheeled && wheeled.i !== i) wheeled.done();
+    i.value = +i.value + n * 0.5; i.oninput();
+    clearTimeout(wheeled?.timer);
+    const done = () => { clearTimeout(wheeled?.timer); wheeled = null; i.onchange(); };
+    wheeled = { i, done, timer: setTimeout(done, 300) };
+  });
   const cap = el('div', 'cap');
   const show = (v) => { put($('.big', s), num(v)); cap.style.bottom = `calc(${pos(v)} - 14px)`; };
   f.append(el('div', 'slot'), mark, m.box, i, cap); s.meter = m;
