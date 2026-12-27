@@ -19,6 +19,7 @@ Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Sc
 `ruff check auto_mix tests && mypy auto_mix && python -m pytest -q`. The app needs only the standard library; keep it that way. No build step for the screen.
 
 ## Traps
+- On the fly, `_follow` works everything out again twice a second. The 0 line comes from where the faders started, or they'd chase their own moves.
 - Monitors are Pre1, so they hear the preamp, not the processing: monitor sums use raw levels (`Levels.preamp`), FOH sums don't. A mix that isn't Pre1 is left alone.
 - Learn keeps a pair for each monitor send: the send, and how loud the part was. `was` beside a number is what was learned before it was touched up.
 - A desk mute in Main doesn't mute the sub or bass cab, so a mute also writes `assign_aux11/12` (1 = on, 0 = muted, opposite way round to `mute`).

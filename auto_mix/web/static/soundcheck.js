@@ -55,7 +55,7 @@ export function drawSoundcheck(root, d, shown, message, bad) {
   const c = d.soundcheck, on = c?.state === 'running', live = d.link.status === 'live';
   if (c && on) mode = c.mode;
   buttons(ui.toggle, [{ id: 'fly', name: 'On the fly' }, { id: 'steps', name: 'Step by step' }], mode, (m) => { mode = m; if (last[1].soundcheck?.state === 'running') act('check', { what: 'mode', mode: m }); else drawSoundcheck(...last); });
-  put(ui.note, mode === 'fly' ? 'Play anything, in any order. It sets each part once it has heard enough.' : 'It tells each person when to play.');
+  put(ui.note, mode === 'fly' ? 'Play anything, in any order. It slowly corrects the mix while you play, then locks once it settles.' : 'It tells each person when to play.');
   const p = c?.prompt ?? { over: `${d.preset.name}, ${d.pa.names[d.pa.in_use]}`, big: 'SOUNDCHECK', under: d.control ? 'Press START when the band is ready' : 'Turn Control on, then press START', kind: 'all' };
   ui.need.className = 'need ' + p.kind + (on ? '' : ' small');
   put($('.over', ui.need), p.over); put($('h1', ui.need), p.big); put($('.under', ui.need), p.under);
@@ -109,7 +109,7 @@ export function drawSoundcheck(root, d, shown, message, bad) {
   if (!on) {
     const ready = d.learned.monitors.filter((m) => m.at && m.pre1), [flip] = $('.row', ui.mix).children;
     flip.setAttribute('aria-pressed', monitors); put(flip, monitors ? 'Set the monitors too: on' : 'Set the monitors too: off');
-    put($('p', ui.mix), ready.length ? `Puts ${ready.map((m) => m.name).join(', ')} back to how you learned ${ready.length > 1 ? 'them' : 'it'}, once the faders are set.` : 'None learned in this preset yet. Get everyone\u2019s monitor right once, with the band playing, then press Learn.');
+    put($('p', ui.mix), ready.length ? `Puts ${ready.map((m) => m.name).join(', ')} back to how you learned ${ready.length > 1 ? 'them' : 'it'}, while the band plays.` : 'None learned in this preset yet. Get everyone\u2019s monitor right once, with the band playing, then press Learn.');
     const s = d.speakers, busy = d.busy === 'speaker check';
     $('.spk', ui.speakers).replaceChildren(...(s?.results ?? []).map((r) => { const li = el('li', 'r-' + r.state.replace(' ', '-')); li.append(el('b', '', r.name), el('span', '', { ok: 'Good', odd: r.note, 'not heard': 'Not heard. ' + r.note, skipped: r.note }[r.state])); return li; }), ...(busy && s.running ? [el('li', 'r-now', s.running + '\u2026')] : []));
     const w = $('.warn', ui.speakers), gap = $('.gap', ui.speakers); put(w, s?.note ?? ''); put(gap, s?.gap ?? ''); gap.hidden = !s?.gap || s.note?.startsWith(s.gap); w.hidden = !s?.note;

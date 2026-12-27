@@ -18,6 +18,8 @@ def quick(monkeypatch):
     """The pretend desk plays in real time, so listen for less of it and move faster."""
     monkeypatch.setattr(sc, "NEED_S", {"fly": 2.0, "inst": 1.0, "band": 1.5, "vox": 1.5})
     monkeypatch.setattr(sc, "RATE_DB_S", 12.0)
+    monkeypatch.setattr(sc, "FLY_RATE_DB_S", 12.0)
+    monkeypatch.setattr(sc, "STEADY_S", 0.6)
     monkeypatch.setattr(sc, "FOH_UP_S", 12.0)
     monkeypatch.setattr(sc, "FOH_DOWN_S", 12.0)
 

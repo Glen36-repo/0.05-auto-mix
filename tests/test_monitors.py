@@ -74,13 +74,13 @@ def test_touching_up_and_going_back(app, desk):
 def test_a_soundcheck_goes_back_to_the_monitors_and_undo_puts_them_back(app, desk):
     own(app, desk)
     saved = learn(app)
-    # Stew sang 2 dB louder that night, so needs 2 dB more now. The bass is touched up, and Stew's been
-    # turned down in Chris's since.
-    saved["3"]["sends"]["stew"]["level"] += 2
+    # Stew was much louder that night, so gets all of the 3 dB a singer may. The bass is touched up, and Stew's been
+    # turned well down in Chris's since.
+    saved["3"]["sends"]["stew"]["level"] += 7
     app.touch_up("send", "bass", saved["3"]["sends"]["bass"]["was"] - 3, "3")
-    want = {"line/ch1/aux3": saved["3"]["sends"]["stew"]["send"] + 2, "line/ch6/aux3": saved["3"]["sends"]["bass"]["send"]}
-    down = sends(desk, 5)["line/ch1/aux5"] - 2
-    want["line/ch1/aux5"] = down + 2
+    want = {"line/ch1/aux3": saved["3"]["sends"]["stew"]["send"] + 3, "line/ch6/aux3": saved["3"]["sends"]["bass"]["send"]}
+    down = sends(desk, 5)["line/ch1/aux5"] - 7
+    want["line/ch1/aux5"] = down + 3
     desk.move("line/ch1/aux5", fader_raw(down))
     wait(lambda: abs(app._db("line/ch1/aux5") - down) < 0.1)
     before, n = dict(desk.values), len(desk.writes)

@@ -1,9 +1,10 @@
 # Changelog
 
 ## 0.7.0 (27/12/2026)
-- **The soundcheck sets the monitor mixes too.** Learn now saves every monitor mix as well: how much of each part goes to it, and how loud that part was. At a soundcheck, once the faders are set, each monitor goes back to that. Someone singing quieter than when you learned it is turned up to match, and the other way round. Switch it off on the Soundcheck screen if you want the monitors left alone.
-- It only moves sends that are already up, 6 dB either way at most, and a singer's mic only 3 dB up. Slowly, one monitor at a time, before the loud chorus. If anything takes off, every monitor it turned up goes back down. Touch a send on the desk and it lets go of it. A monitor's own level, mutes and pans are never touched.
+- **The soundcheck sets the monitor mixes too.** Learn now saves every monitor mix as well: how much of each part goes to it, and how loud that part was. At a soundcheck, each monitor goes back to that. Someone singing quieter than when you learned it is turned up to match, and the other way round. Switch it off on the Soundcheck screen if you want the monitors left alone.
+- It only moves sends that are already up, 6 dB either way at most, and a singer's mic only 3 dB up. Slowly, and before the loud chorus. If anything takes off, every monitor it turned up goes back down. Touch a send on the desk and it lets go of it. A monitor's own level, mutes and pans are never touched.
 - A monitor that hasn't been learned, has been renamed, or isn't set to Pre 1 is left alone, and it says so. Press Learn once at rehearsal to start.
+- **On the fly corrects the mix while you play** (Glen: "slowly correct the mix as we play"). Faders and monitors start moving once it has heard 8 seconds of a part, 0.3 dB a second, and it keeps listening and correcting. A quiet verse doesn't turn anyone up. It locks once it has heard 20 seconds of everyone and nothing has needed changing for 10. Before, each fader waited 20 seconds, then moved once. Step by step hasn't changed.
 - **New Learned screen.** Everything Learn saved: targets, faders and pans for FOH, and the sends for each monitor. Change any of it with the buttons. What was learned stays beside it, so you can go back. The desk doesn't move.
 - The bottom bar with STOP stays on the screen when a page is long.
 - **Not tried on the real desk yet:** moving monitor sends. Try it with the amps off first.

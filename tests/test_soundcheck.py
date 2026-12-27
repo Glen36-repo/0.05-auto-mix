@@ -90,6 +90,34 @@ def test_on_the_fly_sets_everyone_and_locks():
     assert all(abs(b.fader(n) - FADERS[n]) <= LIMIT_DB + 0.1 for n in FADERS)
 
 
+def test_on_the_fly_it_corrects_slowly_while_the_band_plays():
+    b = Band(faders={"gtr": -12.0, "bass": -15.0})
+    b.play(12)
+    assert b.moves and b.moves[0][0] < 11 and b.sc.state == "running"  # not 20 seconds, and not all at once
+    assert abs(b.fader("gtr") - -12.0) < 1.6
+    first = {}
+    for t, k, raw in b.moves:
+        if k in first:
+            assert abs(fader_db(raw) - fader_db(first[k][1])) <= 0.31 * (t - first[k][0]) + 0.05
+        first.setdefault(k, (t, raw))
+    b.play(20)
+    b.levels["gtr2"] += 4  # someone turns their amp up half way through
+    before = b.fader("gtr2")
+    b.play(100)
+    assert b.sc.state == "locked" and b.fader("gtr2") < before - 2 and abs(b.balance()["gtr2"]) < 1.7
+
+
+def test_a_quiet_verse_turns_nobody_up():
+    b = Band()
+    b.on -= {"chris"}  # so it keeps going
+    b.play(70)
+    was = {n: b.fader(n) for n in ("gtr", "stew")}
+    b.levels["gtr"] -= 9
+    b.levels["stew"] -= 6
+    b.play(25)
+    assert b.sc.state == "running" and all(b.fader(n) < v + 1.6 for n, v in was.items())
+
+
 def test_nothing_moves_after_lock():
     b = Band()
     b.play(120)
@@ -226,7 +254,7 @@ def test_putting_a_fader_back_where_it_was_counts_as_a_hand():
     b.on -= {"chris"}
     b.play(60)
     key = f"line/ch{CH['gtr']}/volume"
-    assert abs(b.fader("gtr") - FADERS["gtr"]) > 1
+    assert abs(b.fader("gtr") - FADERS["gtr"]) > 0.5
     b.desk[key] = b.start[key]
     b.sc.fader_moved(key, b.start[key])
     assert b.sc.part("gtr").by_hand
@@ -431,7 +459,8 @@ def test_monitors_go_back_to_how_they_were_learned(mode):
     assert send(b, "gtr") == pytest.approx(-16.0, abs=1.2)
     assert send(b, "drums") == pytest.approx(-20.0, abs=0.05)  # 6 dB at most
     mons = [i for i, (_, k, _) in enumerate(b.moves) if "/aux" in k]
-    assert min(mons) > max(i for i, (_, k, _) in enumerate(b.moves) if k.endswith("/volume"))
+    faders = [i for i, (_, k, _) in enumerate(b.moves) if k.endswith("/volume")]
+    assert min(mons) > max(faders) if mode == "steps" else min(mons) < max(faders)  # on the fly they move together
     ups = [k for _, k, _ in b.moves if "/aux3" in k]
     assert ups.index("line/ch1/aux3") > max(i for i, k in enumerate(ups) if k == f"line/ch{CH['drums']}/aux3")
 
@@ -453,7 +482,7 @@ def test_a_touched_up_send_is_what_it_aims_for():
 
 def test_a_send_moved_by_hand_is_let_go_and_feedback_takes_the_monitors_back():
     b = with_monitors({"stew": -3.0, "chris": -3.0, "gtr": 5.0})
-    while not (b.sc.mon_turn() and b.sc.monitors[0].sends[2].offset < -1):
+    while b.sc.monitors[0].sends[2].offset > -1:
         b.play(0.05)
         assert b.sc.state == "running"
     b.desk[f"line/ch{CH['gtr']}/aux3"] = fader_raw(-5.0)

@@ -18,11 +18,11 @@ Run `0.05-AUTO-MIX-Setup-x.y.z.exe` from [Releases](https://github.com/Glen36-re
 - The bar on each strip is its live level, before the fader. On MAIN, SUB and BASS CAB it's what goes out, after the fader.
 
 ### Soundcheck
-- **On the fly**: muck around for a few minutes. Each part is set once it has been heard properly for 20 seconds. Singing only counts over the band. Tap a card to skip it or hear it again.
+- **On the fly**: muck around for a few minutes. It starts correcting a part after 8 seconds of it, 0.3 dB a second, and keeps at it while you play. It's finished once it has heard 20 seconds of everyone and the mix has settled. Singing only counts over the band. Tap a card to skip it or hear it again.
 - **Step by step**: calls people up one at a time. Tap a step to jump to it.
 - Faders go 6 dB either way at most, slowly, loud ones down first. Touch a fader on the desk and it lets go of that one.
 - It stops by itself if a mic suddenly takes off, and takes back whatever it had turned up on it.
-- **Monitors**: once the faders are set, each monitor goes back to how it was learned, allowing for how loud everyone is tonight. Only sends that are already up, 6 dB either way at most, a singer's mic 3 dB up at most. If one takes off, every monitor it turned up goes back down. Switch it off beside START.
+- **Monitors**: each monitor goes back to how it was learned, allowing for how loud everyone is tonight. Only sends that are already up, 6 dB either way at most, a singer's mic 3 dB up at most. If one takes off, every monitor it turned up goes back down. Switch it off beside START.
 - With the FOH mic set up, one loud chorus at the end sets the overall level, never over the ceiling. On our PA, Main, sub and cab move together.
 - Then it locks. Nothing moves by itself during a set.
 
