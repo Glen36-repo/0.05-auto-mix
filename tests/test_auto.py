@@ -40,7 +40,10 @@ def run(app, mode="fly", skip=("acoustic",)):
     do(app, lambda: app.ask_soundcheck(mode))
     for i in skip:
         app.soundcheck_do("skip", part=i)
-    wait(lambda: app.check.state != "running", 40, str(app.snapshot()["soundcheck"]["prompt"]))
+    end = time.monotonic() + 40
+    while app.check.state == "running":
+        assert time.monotonic() < end, [app.snapshot()["soundcheck"][k] for k in ("prompt", "cards", "monitors")]
+        time.sleep(0.02)
 
 
 def test_full_soundcheck_our_pa(app, desk):

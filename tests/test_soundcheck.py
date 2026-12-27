@@ -32,6 +32,7 @@ class Band:
             self.desk |= {k: fader_raw(v) for k, v in overall.faders.items()}
         parts = [Part(n, n.upper(), KINDS[n], [CH[n]], {f"line/ch{CH[n]}/volume": faders[n]}) for n in self.names]
         self.sc = Soundcheck(parts, lambda i: self.targets[i], mode, overall)
+        self.pairs = False  # the meters come two at a time, as they can over Wi-Fi
         self.t, self.rng, self.moves, self.room = 0.0, random.Random(1), [], 134.0
         self.spill, self.raw, self.slack = -42.0, {}, 0.25
 
@@ -61,7 +62,8 @@ class Band:
             spl = None
             if self.sc.overall:
                 spl = self.at_mic(lv)
-            for k, raw in self.sc.frame(self.t, lv, spl, self.raw):
+            at = self.t if not self.pairs else math.floor(self.t * 10 + 1e-6) / 10
+            for k, raw in self.sc.frame(at, lv, spl, self.raw):
                 down = self.sc.state == "stopped" and raw <= self.desk[k]
                 assert down or abs(fader_db(raw) - fader_db(self.desk[k])) < self.slack, "a jump"
                 self.moves.append((self.t, k, raw))
@@ -116,6 +118,18 @@ def test_a_quiet_verse_turns_nobody_up():
     b.levels["stew"] -= 6
     b.play(25)
     assert b.sc.state == "running" and all(b.fader(n) < v + 1.6 for n, v in was.items())
+
+
+def test_uneven_singing_isnt_chased_and_it_still_locks():
+    """Louder and quieter by 3 dB, about every half a minute."""
+    b = with_monitors({})
+    real = b.level
+    b.level = lambda n: real(n) + (3.0 * math.sin(b.t / 5 + CH[n]) if KINDS[n] == "vox" else 0.0)
+    b.play(150)
+    assert b.sc.state == "locked", b.sc.view()["prompt"]
+    ways = [r for _, k, r in b.moves if k == f"line/ch{CH['stew']}/volume"]
+    turns = sum((c - x) * (x - a) < 0 for a, x, c in zip(ways, ways[1:], ways[2:], strict=False))
+    assert turns <= 3
 
 
 def test_nothing_moves_after_lock():
@@ -463,6 +477,16 @@ def test_monitors_go_back_to_how_they_were_learned(mode):
     assert min(mons) > max(faders) if mode == "steps" else min(mons) < max(faders)  # on the fly they move together
     ups = [k for _, k, _ in b.moves if "/aux3" in k]
     assert ups.index("line/ch1/aux3") > max(i for i, k in enumerate(ups) if k == f"line/ch{CH['drums']}/aux3")
+
+
+@pytest.mark.parametrize("mode", ["fly", "steps"])
+@pytest.mark.parametrize("late", [0.0, 0.05])
+def test_meters_that_come_in_pairs_still_move_everything(mode, late):
+    b = with_monitors({"stew": -2.0, "gtr": 4.0}, mode=mode)
+    b.pairs, b.t = True, late
+    b.play(400)
+    assert b.sc.state == "locked"
+    assert send(b, "gtr") == pytest.approx(-16.0, abs=1.2) and send(b, "stew") == pytest.approx(-2.0, abs=1.2)
 
 
 def test_a_singers_mic_only_goes_up_3_db_in_a_monitor():

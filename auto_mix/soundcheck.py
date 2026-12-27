@@ -28,8 +28,9 @@ RATE_DB_S = 1.0
 # On the fly it corrects the mix while the band plays, slowly enough not to be noticed, and keeps at it until it settles.
 FIRST_S = 8.0  # a part starts moving once this much of it has been heard
 FLY_RATE_DB_S = 0.3
-TRACK_S = 60.0  # the louder of the last 20 s and this: a quiet verse shouldn't turn anyone up
+TRACK_S, LATELY_S = 60.0, 20.0  # how far back it looks, or just lately if that's clearly louder. A quiet verse turns nobody up
 STEADY_S = 10.0  # nothing left to correct for this long, and everyone heard: settled
+SETTLE_S = 45.0  # or this long after everyone's been heard, the next time everything is where it should be
 DRIFT_DB = 1.0  # once it's there, leave it unless it's out by this much
 CLOSE_DB = 0.5  # don't chase less than this
 LOUDER_DB = 2.0  # already set, but now clearly louder: measure again
@@ -213,7 +214,9 @@ class Soundcheck:
         self._thought = -9.0
         self.settled = False  # on the fly: the mix has stopped needing changes, so only what is left (FOH level, lock)
         self._steady: float | None = None
+        self._all_heard: float | None = None
         self._mon_next = 0
+        self._fader_s = self._mon_s = 0.0
 
     # ------------------------------------------------------------------ who
 
@@ -403,13 +406,19 @@ class Soundcheck:
             self._thought = t
             self._think()
         self.ticks += 1
-        out = self._move(2 * self.dt) if self.ticks % 2 == 0 else []
+        # The time since the last move, added up: meters can come in pairs, and then every second one has no time in it at all.
+        self._fader_s += self.dt
+        self._mon_s += self.dt
+        out: list[tuple[str, float]] = []
+        if self.ticks % 2 == 0:
+            out, self._fader_s = self._move(self._fader_s), 0.0
         # half as often: a monitor can have a dozen sends moving at once
         if self.ticks % 4 == 0 and self.monitors:
             if self.mode == "fly":
-                out += self._follow_monitors(4 * self.dt)
+                out += self._follow_monitors(self._mon_s)
             elif self.mon_turn():
-                out += self._move_monitors(4 * self.dt)
+                out += self._move_monitors(self._mon_s)
+            self._mon_s = 0.0
         return out
 
     def band_on(self) -> bool:
@@ -456,11 +465,11 @@ class Soundcheck:
             used.append(db)
             preamp.append(mic)
             total += dt
-            if recent is None and total >= need:
+            if recent is None and total >= LATELY_S:
                 recent = len(used)
             if total >= max(need, longer):
                 break
-        if recent is not None and (loudness(used[:recent]) or -120.0) > (loudness(used) or -120.0):
+        if recent is not None and (loudness(used[:recent]) or -120.0) > (loudness(used) or -120.0) + DRIFT_DB:
             used, preamp = used[:recent], preamp[:recent]
         p.level = loudness(used) if total >= 1.0 else None
         p.preamp = loudness(preamp) if total >= 1.0 else None
@@ -502,9 +511,15 @@ class Soundcheck:
         self._aim(known)
         for m in self.monitors:
             self._follow_monitor(m)
-        there = self.line is not None and self._monitors_done and all(p.done and self._sure(p) for p in self.active)
+        if not all(self._sure(p) for p in self.active):
+            self._all_heard = None
+        elif self._all_heard is None:
+            self._all_heard = self.t
+        there = (self.line is not None and self._monitors_done and self._all_heard is not None
+                 and all(p.done for p in self.active))
         self._steady = (self._steady if self._steady is not None else self.t) if there else None
-        self.settled = self._steady is not None and self.t - self._steady >= STEADY_S
+        self.settled = self._steady is not None and self._all_heard is not None and (
+            self.t - self._steady >= STEADY_S or self.t - self._all_heard >= SETTLE_S)
 
     def _known(self, p: Part) -> bool:
         return p.level is not None and (p.set_level is not None or p.heard >= min(FIRST_S, NEED_S["fly"]))
