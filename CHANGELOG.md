@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.2 (27/12/2026)
+- Installing, updating or uninstalling ends the copies Claude keeps running in the background, which could freeze Setup. Restart Claude afterwards to get its tools back.
+
 ## 0.6.1 (27/12/2026)
 - Updates need no GitHub key: the code and its releases are public now, under the MIT licence.
 - Install this one by hand. The ones after it come through the Updates button.
