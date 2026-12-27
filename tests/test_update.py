@@ -4,6 +4,7 @@ import hashlib
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -134,3 +135,21 @@ def test_blocked_with_control_on_and_from_the_screen(app, url, github):  # noqa:
     app.control = False
     post(url, "update")
     wait(lambda: ran)
+
+
+def test_it_keeps_looking_while_open_but_not_during_an_update(tmp_path):
+    u, seen = updater(tmp_path), []
+
+    def look():
+        seen.append(u.state)
+        if len(seen) == 3:
+            raise SystemExit  # ends the thread
+        return {"message": ""}
+
+    u.check = look
+    u.state = "downloading"
+    u.check_later(0, 0.02)
+    time.sleep(0.2)
+    assert not seen
+    u.state = "idle"
+    wait(lambda: len(seen) == 3)

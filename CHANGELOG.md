@@ -1,5 +1,8 @@
 # Changelog
 
+## Next version
+- The app keeps looking for updates while it's open, every four hours. Before, it only looked once, after opening.
+
 ## 0.7.0 (27/12/2026)
 - **The soundcheck sets the monitor mixes too.** Learn now saves every monitor mix as well: how much of each part goes to it, and how loud that part was. At a soundcheck, each monitor goes back to that. Someone singing quieter than when you learned it is turned up to match, and the other way round. Switch it off on the Soundcheck screen if you want the monitors left alone.
 - It only moves sends that are already up, 6 dB either way at most, and a singer's mic only 3 dB up. Slowly, and before the loud chorus. If anything takes off, every monitor it turned up goes back down. Touch a send on the desk and it lets go of it. A monitor's own level, mutes and pans are never touched.

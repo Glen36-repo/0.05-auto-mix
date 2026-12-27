@@ -1,6 +1,6 @@
 """Updates: looks for a newer release on GitHub, and installs it when Glen presses Update.
 
-It looks once, shortly after the app opens; no internet is not a problem. Nothing is downloaded until Update is
+It looks shortly after the app opens, then every four hours; no internet is not a problem. Nothing is downloaded until Update is
 pressed, and never while Control is on or something is running. The installer's SHA-256 has to match the one GitHub
 gives. The same idea as DMX Suite's `dmx_suite/update.py`.
 
@@ -31,7 +31,7 @@ from . import __version__
 RELEASES = "https://api.github.com/repos/Glen36-repo/0.05-auto-mix/releases?per_page=10"
 ASSET = re.compile(r"0\.05-AUTO-MIX-Setup-[\d.]+\.exe")
 STARTED, CLOSING = "0.05AutoMixUpdate", "0.05AutoMixClosing"
-CHECK_AFTER_S = 15.0
+CHECK_AFTER_S, CHECK_EVERY_S = 15.0, 4 * 3600.0
 
 log = logging.getLogger(__name__)
 
@@ -129,11 +129,14 @@ class Updater:
         self.text = f"{self.found['version']} is ready." if self.found else "Up to date."
         return True
 
-    def check_later(self, after_s: float = CHECK_AFTER_S) -> None:
+    def check_later(self, after_s: float = CHECK_AFTER_S, every_s: float = CHECK_EVERY_S) -> None:
         def go() -> None:
             time.sleep(after_s)
-            self.check()
-            log.info("updates: %s", self.text)
+            while True:
+                if self.state == "idle":
+                    self.check()
+                    log.info("updates: %s", self.text)
+                time.sleep(every_s)
 
         threading.Thread(target=go, name="update-check", daemon=True).start()
 
