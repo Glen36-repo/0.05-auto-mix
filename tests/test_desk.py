@@ -76,7 +76,7 @@ def test_nothing_is_written_by_looking(desk):
     assert desk.writes == []
 
 
-@pytest.mark.parametrize("key", ["line/ch1/preampgain", "line/ch1/48v", "line/ch1/aux3", "line/ch1/aux12_pan",
+@pytest.mark.parametrize("key", ["line/ch1/preampgain", "line/ch1/48v", "fxreturn/ch1/aux3", "line/ch1/aux12_pan",
                                  "line/ch1/assign_aux3", "aux/ch3/mute",
                                  "aux/ch3/volume", "aux/ch11/auxpremode", "main/ch1/mute", "line/ch1/aux3_pan",
                                  "line/ch1/stereopan", "global/auxmutemode"])

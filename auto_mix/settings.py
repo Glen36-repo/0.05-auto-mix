@@ -26,9 +26,10 @@ class SettingsError(ValueError):
 
 def _preset(name: str, targets: dict[str, float], mutes: list[str], level: float, ceiling: float) -> dict[str, Any]:
     # learned: per PA, the desk as it was when Learn was pressed. tonight: the same, from the last soundcheck.
+    # monitors: by desk mix, each part's send in dB and how loud its preamp was with it. The same on both PAs.
     # level and ceiling: dB at the FOH mic. Starting values only, change them on the Mix screen.
     return {"name": name, "targets": {"own": dict(targets), "house": dict(targets)}, "mutes": mutes, "learned": {}, "tonight": {},
-            "level": {"own": level, "house": level}, "ceiling": ceiling, "kept": {}}
+            "level": {"own": level, "house": level}, "ceiling": ceiling, "kept": {}, "monitors": {}}
 
 
 def defaults() -> dict[str, Any]:
@@ -106,7 +107,11 @@ def check(d: dict[str, Any]) -> None:
                 raise SettingsError(f"preset {pr.get('name')}: the FOH level has to be under its ceiling")
             if set(pr["targets"]) != set(PAS) or not isinstance(pr["mutes"], list) or not isinstance(pr["learned"], dict):
                 raise SettingsError(f"preset {pr.get('name')} is incomplete")
-    except (KeyError, TypeError) as e:
+            for m in pr["monitors"].values():
+                for v in m["sends"].values():
+                    if any(x is not None and not isinstance(x, int | float) for x in (v["send"], v["level"], v["was"])):
+                        raise SettingsError(f"preset {pr.get('name')}: a monitor level isn't a number")
+    except (KeyError, TypeError, AttributeError) as e:
         raise SettingsError(f"settings file is incomplete: {e}") from e
 
 

@@ -29,6 +29,10 @@ VOLUME = {1: .672, 2: .694, 3: .721, 4: .0077, 6: 0.0, 7: .413, 8: .399, 9: .463
           23: .771, 24: .771}
 SUB_SEND = {6: .5296, 8: .0729, 9: .5759, 10: .5759, 23: .7891, 24: .7891}
 CAB_SEND = {6: .8118}
+# monitors: by mix, by channel. Raw levels, before the desk's processing, are what they get
+MONITORS = {3: ("Glen IEM", {1: .53, 2: .69, 3: .69, 6: .60, 7: .42, 8: .42, 9: .48, 10: .48}),
+            5: ("Chris", {1: .60, 2: .74, 3: .60, 8: .60}),
+            9: ("J Mon", {1: .74, 2: .70, 3: .74, 7: .55})}
 MIC = 4  # the measuring mic is plugged into SPARE
 # after-processing level each part plays at (dBFS, average) and how jumpy it is
 PLAYS = {1: (-22, 4), 2: (-24, 5), 3: (-23, 7), 6: (-17, 2), 7: (-16, 2), 8: (-15.5, 2), 9: (-21, 6), 10: (-21, 6)}
@@ -46,9 +50,9 @@ def start_values() -> dict[str, Any]:
             s[pre + f"assign_aux{a}"] = 1.0
             if a in (3, 9):  # stereo monitor mixes, with pans of their own
                 s[pre + f"aux{a}_pan"] = 0.5
-            s[pre + f"aux{a}"] = {11: SUB_SEND, 12: CAB_SEND}.get(a, {}).get(c, 0.0)
+            s[pre + f"aux{a}"] = {11: SUB_SEND, 12: CAB_SEND}.get(a, MONITORS.get(a, ("", {}))[1]).get(c, 0.0)
     for a in range(1, 17):
-        s |= {f"aux/ch{a}/username": {11: "sub", 12: "Bass Cab", 3: "Glen IEM"}.get(a, f"Aux {a}"),
+        s |= {f"aux/ch{a}/username": {11: "sub", 12: "Bass Cab"}.get(a, MONITORS.get(a, (f"Aux {a}",))[0]),
               f"aux/ch{a}/mute": float(a in (11, 12)),
               f"aux/ch{a}/volume": {11: .5472, 12: .4104}.get(a, .7), f"aux/ch{a}/auxpremode": 0.0}
     for r, v in enumerate((.4847, .4456, .2811, .2889), 1):

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 (27/12/2026)
+- **The soundcheck sets the monitor mixes too.** Learn now saves every monitor mix as well: how much of each part goes to it, and how loud that part was. At a soundcheck, once the faders are set, each monitor goes back to that. Someone singing quieter than when you learned it is turned up to match, and the other way round. Switch it off on the Soundcheck screen if you want the monitors left alone.
+- It only moves sends that are already up, 6 dB either way at most, and a singer's mic only 3 dB up. Slowly, one monitor at a time, before the loud chorus. If anything takes off, every monitor it turned up goes back down. Touch a send on the desk and it lets go of it. A monitor's own level, mutes and pans are never touched.
+- A monitor that hasn't been learned, has been renamed, or isn't set to Pre 1 is left alone, and it says so. Press Learn once at rehearsal to start.
+- **New Learned screen.** Everything Learn saved: targets, faders and pans for FOH, and the sends for each monitor. Change any of it with the buttons. What was learned stays beside it, so you can go back. The desk doesn't move.
+- The bottom bar with STOP stays on the screen when a page is long.
+- **Not tried on the real desk yet:** moving monitor sends. Try it with the amps off first.
+
 ## 0.6.2 (27/12/2026)
 - Installing, updating or uninstalling ends the copies Claude keeps running in the background, which could freeze Setup. Restart Claude afterwards to get its tools back.
 

@@ -12,6 +12,7 @@
   <div class="toggle" role="group" aria-label="Which PA" id="pa"></div>
   <nav aria-label="Screens">
     <button class="tab" type="button" data-view="mix">Mix</button>
+    <button class="tab" type="button" data-view="learned">Learned</button>
     <button class="tab" type="button" data-view="tune">Tune PA</button>
     <button class="tab" type="button" data-view="soundcheck">Soundcheck</button>
     <button class="tab" type="button" data-view="analyse">Analyse</button>
@@ -36,6 +37,7 @@
     <div class="row"><span>Measured at mic</span><button id="micnow" type="button" class="small"></button></div>
   </section>
 </main>
+<main id="learned" hidden></main>
 <main id="soundcheck" hidden></main>
 <main id="analyse" hidden></main>
 <main id="tune" hidden></main>
@@ -66,7 +68,7 @@
   <p id="upask" hidden>The app closes, updates and opens again. The desk keeps its mix. Windows will ask you to say Yes.</p>
   <div class="row"><button type="button" id="upcheck">Check now</button><button type="button" id="upgo" class="go" hidden></button></div>
   <div class="row"><button type="button" data-close>Close</button></div></dialog>
-<dialog id="name"><form method="dialog"><h2>Save as new preset</h2><p>Copies the targets, mutes, pans and learned mix.</p>
+<dialog id="name"><form method="dialog"><h2>Save as new preset</h2><p>Copies the targets, mutes, pans, learned mix and monitors.</p>
   <label>Name <input id="newname" maxlength="30" autocomplete="off"></label>
   <div class="row"><button value="no" formnovalidate>Cancel</button><button value="yes" class="go">Save</button></div></form></dialog>
 <script type="module" src="/app.js"></script>

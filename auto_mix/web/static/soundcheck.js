@@ -2,7 +2,7 @@
 import { $, act, btn, buttons, el, num, page, put } from './common.js';
 
 const WORD = { skipped: 'Skipped', 'by hand': 'By hand', set: 'Set', moving: 'Moving', 'fader down': 'Fader down', hiss: 'Mic off?', heard: 'Heard', listening: 'Listening', 'not heard': 'Not heard' };
-let mode = 'fly', ui = null, last = null;
+let mode = 'fly', monitors = true, ui = null, last = null;
 
 function build(root) {
   const top = el('div', 'sctop'), toggle = el('div', 'toggle'), note = el('span', 'quiet');
@@ -13,20 +13,24 @@ function build(root) {
   $('.bar', words).append(el('i'));
   const count = el('div', 'count'); count.append(el('b'), el('span'));
   need.append(words, count);
-  const body = el('div', 'scbody'), steps = el('ol', 'steps'), right = el('div', 'scright'), cards = el('section', 'cards'), facts = el('div', 'facts'), foh = el('div', 'fohline');
+  const body = el('div', 'scbody'), steps = el('ol', 'steps'), right = el('div', 'scright'), cards = el('section', 'cards'), facts = el('div', 'facts'), foh = el('div', 'fohline'), mons = el('section', 'mons');
+  mons.setAttribute('aria-label', 'Monitors');
   cards.setAttribute('aria-label', 'What it has heard');
-  right.append(need, facts, cards, foh); body.append(steps, right);
+  right.append(need, facts, cards, mons, foh); body.append(steps, right);
   const idle = el('section', 'idle');
   const speakers = el('div', 'panel'), mic = el('div', 'panel');
   speakers.append(el('h2', '', 'Speaker check'), el('p', '', 'Noise out of one speaker at a time, heard by the FOH mic. 0.05 FOH only, in a quiet room.'), el('ul', 'spk'), el('p', 'gap quiet'), el('p', 'warn'), el('div', 'row'));
   $('.row', speakers).append(btn('Check speakers', () => act('speakers', { page })), btn('Save as usual', () => act('speakers_usual')));
   mic.append(el('h2', '', 'FOH mic'), el('p'), el('div', 'row'));
   $('.row', mic).append(btn('Set up mic', () => document.dispatchEvent(new Event('open-mic'))));
-  idle.append(speakers, mic);
+  const mix = el('div', 'panel');
+  mix.append(el('h2', '', 'Monitor mixes'), el('p'), el('div', 'row'));
+  $('.row', mix).append(btn('Set the monitors too', () => { monitors = !monitors; drawSoundcheck(...last); }), btn('See what\u2019s learned', () => $('[data-view=learned]').click()));
+  idle.append(mix, speakers, mic);
   const msg = el('p', 'scmsg'); msg.setAttribute('role', 'status');
   const bar = el('div', 'scbtns');
   const b = {
-    start: btn('START', () => act('soundcheck', { mode }), 'go start'),
+    start: btn('START', () => act('soundcheck', { mode, monitors }), 'go start'),
     lock: btn('Lock what\u2019s set', () => act('check', { what: 'lock' })),
     redo: btn('Redo step', () => act('check', { what: 'redo_step' })),
     skip: btn('Skip', () => act('check', { what: 'skip_step' })),
@@ -35,7 +39,7 @@ function build(root) {
   };
   bar.append(...Object.values(b));
   root.replaceChildren(top, body, idle, msg, bar);
-  return { toggle, note, need, count, steps, cards, facts, foh, idle, speakers, mic, msg, b, body };
+  return { toggle, note, need, count, steps, cards, facts, foh, mons, idle, mix, speakers, mic, msg, b, body };
 }
 
 function card(id) {
@@ -85,8 +89,27 @@ export function drawSoundcheck(root, d, shown, message, bad) {
   ui.foh.hidden = !c?.foh || stepping;
   if (c?.foh) put(ui.foh, `FOH level: target ${c.foh.target.toFixed(0)} dB, now ${d.mic.db === null ? '\u2013' : d.mic.db.toFixed(1)}, overall moved ${num(c.foh.offset)} dB. ${c.foh.note}`);
 
+  ui.mons.hidden = !c?.monitors.length;
+  if (c?.monitors.length) {
+    const names = Object.fromEntries(d.parts.map((p) => [p.id, p.name]));
+    const key = JSON.stringify(c.monitors);
+    if (ui.mons.dataset.key !== key) {
+      ui.mons.dataset.key = key;
+      ui.mons.replaceChildren(...c.monitors.map((m) => {
+        const x = el('div', 'mon m-' + m.state), moved = m.sends.filter((s) => Math.abs(s.now - s.start) >= 0.45), odd = m.sends.filter((s) => s.note);
+        x.append(el('b', '', m.name), el('span', '', { waiting: 'After the faders', moving: 'Setting\u2026', set: moved.length ? `${moved.length} changed` : 'Already right', skipped: 'Skipped' }[m.state]));
+        if (m.state !== 'waiting') for (const s of moved) x.append(el('small', '', `${names[s.part]} ${num(s.start)} \u2192 ${num(s.now)}`));
+        for (const s of odd) x.append(el('small', 'odd', `${names[s.part]}: ${s.note}`));
+        return x;
+      }));
+    }
+  }
+
   ui.idle.hidden = on;
   if (!on) {
+    const ready = d.learned.monitors.filter((m) => m.at && m.pre1), [flip] = $('.row', ui.mix).children;
+    flip.setAttribute('aria-pressed', monitors); put(flip, monitors ? 'Set the monitors too: on' : 'Set the monitors too: off');
+    put($('p', ui.mix), ready.length ? `Puts ${ready.map((m) => m.name).join(', ')} back to how you learned ${ready.length > 1 ? 'them' : 'it'}, once the faders are set.` : 'None learned in this preset yet. Get everyone\u2019s monitor right once, with the band playing, then press Learn.');
     const s = d.speakers, busy = d.busy === 'speaker check';
     $('.spk', ui.speakers).replaceChildren(...(s?.results ?? []).map((r) => { const li = el('li', 'r-' + r.state.replace(' ', '-')); li.append(el('b', '', r.name), el('span', '', { ok: 'Good', odd: r.note, 'not heard': 'Not heard. ' + r.note, skipped: r.note }[r.state])); return li; }), ...(busy && s.running ? [el('li', 'r-now', s.running + '\u2026')] : []));
     const w = $('.warn', ui.speakers), gap = $('.gap', ui.speakers); put(w, s?.note ?? ''); put(gap, s?.gap ?? ''); gap.hidden = !s?.gap || s.note?.startsWith(s.gap); w.hidden = !s?.note;

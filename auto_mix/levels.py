@@ -84,19 +84,23 @@ class Levels:
     def __init__(self, window_s: float = WINDOW_S) -> None:
         self.window_s = window_s
         self._hist: dict[int, deque[tuple[float, float]]] = {}
+        self._raw: dict[int, deque[float]] = {}  # the same moments, straight off the preamps: what the monitors get
         self._lock = threading.Lock()
 
-    def add(self, t: float, levels: dict[int, float]) -> None:
+    def add(self, t: float, levels: dict[int, float], raw: dict[int, float] | None = None) -> None:
         with self._lock:
             for ch, db in levels.items():
-                h = self._hist.setdefault(ch, deque())
+                h, r = self._hist.setdefault(ch, deque()), self._raw.setdefault(ch, deque())
                 h.append((t, db))
+                r.append((raw or {}).get(ch, -120.0))
                 while h and t - h[0][0] > self.window_s:
                     h.popleft()
+                    r.popleft()
 
     def clear(self) -> None:
         with self._lock:
             self._hist.clear()
+            self._raw.clear()
 
     def average(self, channels: list[int], vocal: bool = False) -> tuple[float | None, float]:
         """(average dBFS after processing, seconds of real playing) for one part's channels together."""
@@ -111,6 +115,21 @@ class Levels:
         if vocal and span > 0:
             frames = [-120.0 if h else f for f, h in zip(frames, hiss(frames, n / span), strict=True)]
         return loudness(frames), span * sum(f > SILENCE_DB for f in frames) / n
+
+    def preamp(self, channels: list[int], vocal: bool = False) -> float | None:
+        """Average level straight off the preamps, only while the part is really being played or sung."""
+        with self._lock:
+            hists = [list(self._hist.get(c, ())) for c in channels]
+            raws = [list(self._raw.get(c, ())) for c in channels]
+        n = min((len(h) for h in hists), default=0)
+        if n < 2:
+            return None
+        span = hists[0][-1][0] - hists[0][-n][0]
+        after = [to_db(sum(power(h[i - n][1]) for h in hists)) for i in range(n)]
+        raw = [to_db(sum(power(r[i - n]) for r in raws)) for i in range(n)]
+        noise = hiss(after, n / span) if vocal and span > 0 else [False] * n
+        cut = proper([a for a, h in zip(after, noise, strict=True) if not h], vocal)
+        return loudness([r for a, r, h in zip(after, raw, noise, strict=True) if not h and a >= cut])
 
     def hissing(self, channel: int, above: float = LOUD_HISS_DB) -> bool:
         """Is this mic only putting out steady noise right now, louder than `above`?"""

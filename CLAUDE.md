@@ -3,9 +3,9 @@
 Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Scope: `docs/SCOPE.md`. Desk facts: `docs/DESK.md`.
 
 ## Rules that must not be loosened
-- Never write preamp gain, 48V, monitor mixes (every aux except 11 and 12), channel or Main EQ, compression, a pan in any mix or any mute on Main. The GEQs on our own speakers are the one exception (Glen, 23/12/2026): bands and on / off only, only from Tune PA. What it suggests is 6 dB down and 3 dB up at most. `FORBIDDEN` in `desk/link.py` is the backstop; `AutoMix.allowed` is the short list. A part's pan in Main (`line/chN/pan`) is allowed since 24/12/2026 (Glen), only when a preset goes on the desk or is undone, never in a soundcheck, and never for a linked pair. A new kind of write needs Glen's OK, a pretend-desk test, then a test on the real desk with amps off.
+- Never write preamp gain, 48V, a monitor's (every aux except 11 and 12) level, mute, pan or on / off switches, channel or Main EQ, compression, a pan in any mix or any mute on Main. The GEQs on our own speakers are the one exception (Glen, 23/12/2026): bands and on / off only, only from Tune PA. What it suggests is 6 dB down and 3 dB up at most. `FORBIDDEN` in `desk/link.py` is the backstop; `AutoMix.allowed` is the short list. A part's pan in Main (`line/chN/pan`) is allowed since 24/12/2026 (Glen), only when a preset goes on the desk or is undone, never in a soundcheck, and never for a linked pair. Monitor sends (`line/chN/auxM`) are allowed since 27/12/2026 (Glen: "i want it to be able to do the monitor mixes too"), only in a soundcheck or its undo, only ones that are already up, never from a preset. A new kind of write needs Glen's OK, a pretend-desk test, then a test on the real desk with amps off.
 - Starts View only. PA, preset, soundcheck, speaker check and Tune PA are shown and confirmed first. STOP always works.
-- Faders move by themselves only while a soundcheck runs: 6 dB either way at most. After it locks, nothing does. No live vocal riding.
+- Faders and monitor sends move by themselves only while a soundcheck runs: 6 dB either way at most, a singer in a monitor 3 dB up at most. After it locks, nothing does. No live vocal riding.
 - Quieter things first, faders next, louder things last.
 - Never store or log the desk's access code (`permissions/`).
 - Updates only when Glen presses Update, never with Control on or anything running.
@@ -19,6 +19,8 @@ Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Sc
 `ruff check auto_mix tests && mypy auto_mix && python -m pytest -q`. The app needs only the standard library; keep it that way. No build step for the screen.
 
 ## Traps
+- Monitors are Pre1, so they hear the preamp, not the processing: monitor sums use raw levels (`Levels.preamp`), FOH sums don't. A mix that isn't Pre1 is left alone.
+- Learn keeps a pair for each monitor send: the send, and how loud the part was. `was` beside a number is what was learned before it was touched up.
 - A desk mute in Main doesn't mute the sub or bass cab, so a mute also writes `assign_aux11/12` (1 = on, 0 = muted, opposite way round to `mute`).
 - Sub and bass cab are Pre1 for now: the channel fader does nothing in them. `_level_key` handles both.
 - The 0 line is the band's loudness divided by the same parts' targets, so it's right whoever has been heard. Don't use a plain sum: faders would chase it.

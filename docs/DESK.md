@@ -25,6 +25,8 @@ All written on the real desk, checked with a second connection and put back (22 
 | `fxreturn/chN/mute` | reverb, delay |
 | `main/ch1/volume` | overall level |
 | `line/chN/pan` | 0 to 1. JAMIE GTR is 0, CHRIS GTR is 1. **Read only so far: writing it (app 0.5.0) is not tried on the real desk yet** |
+| `line/chN/auxM` | how much goes to a monitor. **Read only so far: writing it (app 0.7.0) is not tried on the real desk yet** |
+| `aux/chM/auxpremode` | where a mix listens: 0 is Pre1. Read only |
 
 ### Gain reduction (not decoded yet)
 Comes as `MS` / `redu`, about 20 a second, same layout as `levl`. PreSonus doesn't document it and neither open project decodes it. `/api/reduction` on the running app gives the latest as it came, next to the levels. To find Main's: PC music on, Main compressor on, pull the threshold down in Universal Control and see which value follows its meter.
@@ -41,7 +43,7 @@ Comes as `MS` / `redu`, about 20 a second, same layout as `levl`. PreSonus doesn
 - Faders come back as one block holding every fader, so a block can still show another fader's old position.
 - 8 faders at 10 moves a second each, for 4 s at a time: no trouble, no dropped connection.
 - **PC asleep = link lost** (23/12, 9:10): the PC went into standby and the desk closed the connection. The app was back 6 s after it woke. The PC was on Wi-Fi all day; use a cable at gigs.
-- The app found it by itself at 192.168.1.232 and followed it through all of this with no drops.
+- The app found it by itself and followed it through all of this with no drops.
 
 - Through app 0.2.1 (23/12/2026): PA toggle both ways, Learn, preset glide, Undo, and letting go of STEW when a second connection pulled it down part way. All passed. A finger on a real fader hasn't been seen yet, but the desk can't tell the difference.
 
@@ -59,6 +61,7 @@ PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes 
 
 ## Still to test
 - **Pans** (app 0.5.0): writing `line/chN/pan`, and whether it turns the pans in the stereo monitor mixes (Glen IEM, J Mon). Amps off.
+- **Monitor sends** (app 0.7.0), amps off: Learn, pull a few sends down, soundcheck, check they come back, Undo. Is a stereo monitor (Glen IEM, J Mon) one mix or two on the desk, and does `aux/chM/link` say so?
 1. Pull the network cable during a soundcheck, plug it back in.
 2. 2 hours connected. Many fader writes for 10 minutes.
 3. Is a Main / aux master fader's scale the same as a channel's?

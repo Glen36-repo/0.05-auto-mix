@@ -9,7 +9,7 @@ import pytest
 
 from auto_mix.desk.scale import fader_db, fader_raw
 from auto_mix.levels import power, to_db
-from auto_mix.soundcheck import LIMIT_DB, Overall, Part, Soundcheck
+from auto_mix.soundcheck import LIMIT_DB, Monitor, Overall, Part, Send, Soundcheck
 
 TARGETS = {"stew": -1.5, "chris": -1.5, "gtr": -7.5, "gtr2": -7.5, "bass": -5.5, "drums": -4.5}
 FADERS = {"stew": -3.0, "chris": -2.0, "gtr": -17.0, "gtr2": -18.0, "bass": -10.0, "drums": -12.5}
@@ -394,3 +394,87 @@ def test_moving_main_by_hand_ends_the_overall_step():
     b.sc.fader_moved("main/ch1/volume", fader_raw(-10.0))
     b.play(5)
     assert b.sc.state == "locked" and fader_db(b.desk["main/ch1/volume"]) == pytest.approx(-10.0, abs=0.05)
+
+
+# ---------------------------------------------------------------- monitors
+
+
+def with_monitors(gains, **k):
+    """`gains`: how much hotter each preamp is tonight than when the monitor was learned."""
+    b = Band(**k)
+    b.preamp = {n: LEVELS[n] + 3 for n in b.names}  # what the raw meter says when it plays like it did then
+    start = {"stew": -4.0, "chris": -6.0, "gtr": -12.0, "drums": -14.0}
+    sends = [Send(n, {f"line/ch{CH[n]}/aux3": v}, v, b.preamp[n]) for n, v in start.items()]
+    wedge = [Send("stew", {"line/ch1/aux5": 0.0}, 0.0, b.preamp["stew"])]
+    b.sc.monitors = [Monitor("3", "IEM", sends), Monitor("5", "WEDGE", wedge)]
+    b.desk |= {k: fader_raw(v) for m in b.sc.monitors for s in m.sends for k, v in s.faders.items()}
+    frame = b.sc.frame
+
+    def heard(t, lv, spl, raw):
+        return frame(t, lv, spl, {CH[n]: lv[CH[n]] + 3 + gains.get(n, 0.0) for n in b.names} | raw)
+
+    b.sc.frame = heard
+    return b
+
+
+def send(b, n, mix=3):
+    return fader_db(b.desk[f"line/ch{CH[n]}/aux{mix}"])
+
+
+@pytest.mark.parametrize("mode", ["fly", "steps"])
+def test_monitors_go_back_to_how_they_were_learned(mode):
+    b = with_monitors({"stew": -2.0, "gtr": 4.0, "drums": 9.0}, mode=mode)
+    b.play(400)
+    assert b.sc.state == "locked", b.sc.view()["prompt"]
+    # raw loudness is the made-up average, a little off the round number, so a dB either way
+    assert send(b, "stew") == pytest.approx(-2.0, abs=1.2) and send(b, "stew", 5) == pytest.approx(2.0, abs=1.2)
+    assert send(b, "gtr") == pytest.approx(-16.0, abs=1.2)
+    assert send(b, "drums") == pytest.approx(-20.0, abs=0.05)  # 6 dB at most
+    mons = [i for i, (_, k, _) in enumerate(b.moves) if "/aux" in k]
+    assert min(mons) > max(i for i, (_, k, _) in enumerate(b.moves) if k.endswith("/volume"))
+    ups = [k for _, k, _ in b.moves if "/aux3" in k]
+    assert ups.index("line/ch1/aux3") > max(i for i, k in enumerate(ups) if k == f"line/ch{CH['drums']}/aux3")
+
+
+def test_a_singers_mic_only_goes_up_3_db_in_a_monitor():
+    b = with_monitors({"stew": -9.0})
+    b.play(400)
+    assert send(b, "stew") == pytest.approx(-1.0, abs=0.05)
+    s = b.sc.view()["monitors"][0]["sends"][0]
+    assert "low: limit reached" in s["note"]
+
+
+def test_a_touched_up_send_is_what_it_aims_for():
+    b = with_monitors({})
+    b.sc.monitors[0].sends[2].send -= 4.0
+    b.play(400)
+    assert send(b, "gtr") == pytest.approx(-16.0, abs=1.2)
+
+
+def test_a_send_moved_by_hand_is_let_go_and_feedback_takes_the_monitors_back():
+    b = with_monitors({"stew": -3.0, "chris": -3.0, "gtr": 5.0})
+    while not (b.sc.mon_turn() and b.sc.monitors[0].sends[2].offset < -1):
+        b.play(0.05)
+        assert b.sc.state == "running"
+    b.desk[f"line/ch{CH['gtr']}/aux3"] = fader_raw(-5.0)
+    b.sc.fader_moved(f"line/ch{CH['gtr']}/aux3", fader_raw(-5.0))
+    while b.sc.monitors[0].sends[0].offset < 1.5:
+        b.play(0.05)
+        assert b.sc.state == "running"
+    assert send(b, "gtr") == pytest.approx(-5.0, abs=0.05)
+    b.raw = {CH["chris"]: -0.5}
+    b.play(1)
+    assert b.sc.state == "stopped" and "monitors" in b.sc.reason
+    assert send(b, "stew") == pytest.approx(-4.0, abs=0.05) and send(b, "chris") == pytest.approx(-6.0, abs=0.05)
+
+
+def test_monitors_can_be_skipped_and_done_again():
+    b = with_monitors({"gtr": 4.0}, mode="steps")
+    while b.sc.now_step[0] != "mon":
+        b.play(0.05)
+    i = b.sc.step
+    b.sc.skip_step()
+    assert all(m.state == "skipped" for m in b.sc.monitors) and send(b, "gtr") == pytest.approx(-12, abs=0.05)
+    b.sc.go_to(i)
+    b.play(60)
+    assert b.sc.state == "locked" and send(b, "gtr") == pytest.approx(-16, abs=1.2)

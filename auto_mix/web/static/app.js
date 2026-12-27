@@ -2,6 +2,7 @@
 // this draws it and sends taps back.
 import { drawSoundcheck } from './soundcheck.js';
 import { drawAnalyse } from './analyse.js';
+import { drawLearned } from './learned.js';
 import { drawTune } from './tune.js';
 import { playNoise } from './noise.js';
 import { $, LO, HI, act, buttons, el, num, onDraw, page, pos, put, wheel } from './common.js';
@@ -123,6 +124,7 @@ function draw(d) {
   const run = d.soundcheck?.state === 'running', B = $('#badge');
   B.hidden = !run && !d.preset.tonight_at; B.className = 'badge ' + (run ? 'run' : 'locked'); put(B, run ? 'AUTO RUNNING' : 'LOCKED');
   drawSoundcheck($('#soundcheck'), d, view === 'soundcheck', error || (d.busy ? 'Working\u2026' : d.message), !!error);
+  drawLearned($('#learned'), d, view === 'learned');
   drawAnalyse($('#analyse'), d, view === 'analyse');
   drawTune($('#tune'), d, view === 'tune', error || d.message, !!error);
   playNoise(d.noise.on && d.noise.page === page, d.noise);
@@ -138,7 +140,7 @@ function draw(d) {
 
 function show(v) {
   view = v;
-  for (const id of ['mix', 'tune', 'soundcheck', 'analyse']) $('#' + id).hidden = id !== v;
+  for (const id of ['mix', 'learned', 'tune', 'soundcheck', 'analyse']) $('#' + id).hidden = id !== v;
   $('.presets').hidden = v !== 'mix'; $('footer').hidden = v === 'soundcheck';
   for (const b of document.querySelectorAll('.tab')) { b.classList.toggle('on', b.dataset.view === v); if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   if (S) draw(S);

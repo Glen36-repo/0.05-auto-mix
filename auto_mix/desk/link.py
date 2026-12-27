@@ -24,9 +24,11 @@ CONNECT_S = 5.0
 STATE_S = 10.0
 QUIET_S = 3.0  # no meters for this long, after they had been coming: the link is gone
 # Never written, whatever the allowed list says.
-# Every monitor mix is in here: mixes 11 (sub) and 12 (Bass Cab) are the only ones the app touches. On Main, only the fader.
+# Mixes 11 (sub) and 12 (Bass Cab) are the band's own speakers. The others are monitors: there it may only change how much of
+# a channel goes in (line/chN/auxM), and the app's list only has that while a soundcheck sets them or it's undone. Never a
+# monitor's own level, mute, pan or a send's switch. On Main, only the fader.
 # The only pan it may write is a channel's own in Main (line/chN/pan), never one in a mix.
-FORBIDDEN = re.compile(r"preampgain|digitalgain|10db_boost|48v|phantom|/aux(?!1[12]$)\d+$|assign_aux(?!1[12]$)\d+$"
+FORBIDDEN = re.compile(r"preampgain|digitalgain|10db_boost|48v|phantom|^(?!line/).*/aux\d+$|assign_aux(?!1[12]$)\d+$"
                        r"|^aux/ch(?!1[12]/(?:mute|volume)$)|^(?!line/ch\d+/pan$).*pan$|/eq/|/comp/|/gate/|^geq/ch\d+/(?!gain\d+$|on$)|permissions|presets|global/|main/(?!ch1/volume$)")
 
 SEND_OR_FADER = re.compile(r"/(volume|aux\d+)$")

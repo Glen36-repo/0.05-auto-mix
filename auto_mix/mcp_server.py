@@ -43,8 +43,14 @@ def build(port: int = DEFAULT_PORT) -> Any:
         return {"active": s["preset"]["id"], "presets": s["presets"]}
 
     @mcp.tool()
+    def get_learned() -> dict[str, Any]:
+        """What Learn saved for the active preset: targets, faders, pans and each monitor's sends. `was` is before touching up."""
+        s = _get("/api/state", port)
+        return {k: s[k] for k in ("preset", "learned")}
+
+    @mcp.tool()
     def get_soundcheck() -> dict[str, Any]:
-        """The soundcheck now or the last one: who is set, what is needed, FOH level. Also the FOH mic and speaker check."""
+        """The soundcheck now or the last one: who is set, what is needed, monitors, FOH level. Also the mic and speaker check."""
         s = _get("/api/state", port)
         return {k: s[k] for k in ("soundcheck", "mic", "speakers")}
 

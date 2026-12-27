@@ -32,7 +32,7 @@ from .desk.scale import OFF_DB, fader_db, fader_raw, meter_db
 from .levels import Levels, power, to_db
 from .match import SIDE_DB
 from .settings import PAS, TARGET_MAX, TARGET_MIN, Settings, SettingsError
-from .soundcheck import DOWN_DB, Echoes, Overall, Part, Soundcheck
+from .soundcheck import DOWN_DB, Echoes, Monitor, Overall, Part, Send, Soundcheck
 from .tune import parse_mic_file
 from .tuner import Tuner
 from .update import Updater
@@ -108,6 +108,7 @@ class AutoMix:
         self._pa = "own"
         self.check: Soundcheck | None = None
         self._check_before: tuple[dict[str, float], dict[str, Any]] | None = None
+        self._mon_keys: set[str] = set()  # monitor sends a soundcheck was given to set, and may be undone
         self.analysis: dict[str, Any] | None = None
         # the screen that asked plays it. band: 0 is all of them, else one third-octave band in Hz
         self.noise: dict[str, Any] = {"on": False, "side": "both", "page": "", "band": 0, "n": 0}
@@ -150,7 +151,7 @@ class AutoMix:
         ok |= {f"line/ch{c}/aux{m['mix']}" for p in s.parts if p.get("sub_only") for c in p["channels"] for m in s.low_mixes}
         ok |= {f"line/ch{c}/lr" for c in self._noise_channels()}  # speaker check
         ok |= {k for p in s.parts if (k := self._pan_key(p))}  # only when a preset is put on the desk, or undone
-        return key in ok or self.tuner.may_write(key)
+        return key in ok or key in self._mon_keys or self.tuner.may_write(key)
 
     def _noise_channels(self) -> list[int]:
         return next((x.get("channels", []) for x in self.settings.extras if x["id"] == self.settings.d["noise_from"]), [])
@@ -254,6 +255,161 @@ class AutoMix:
 
     def _hissing(self, part: dict[str, Any]) -> bool:
         return part["kind"] == "vox" and self.levels.hissing(part["channels"][0])
+
+    # ------------------------------------------------------------------ monitor mixes
+
+    def monitor_mixes(self) -> list[dict[str, Any]]:
+        """Every mix on the desk that isn't the sub or bass cab and has some of the band in it. A stereo pair is one."""
+        low, out = {m["mix"] for m in self.settings.low_mixes}, list[dict[str, Any]]()
+        for a in range(1, 17):
+            name = " ".join(str(self.link.state.get(f"aux/ch{a}/username") or "").split())
+            if a in low or f"aux/ch{a}/username" not in self.link.state:
+                continue
+            pair = out[-1] if out and a % 2 == 0 and out[-1]["auxes"] == [a - 1] else None
+            if pair and (name == pair["name"] or self.link.get(f"aux/ch{a}/link") > 0.5):
+                pair["auxes"].append(a)
+                continue
+            out.append({"id": str(a), "name": name or f"Mix {a}", "auxes": [a],
+                        # Pre1 is straight off the preamp. The others hear the desk's processing or fader too
+                        "pre1": self.link.get(f"aux/ch{a}/auxpremode") < 0.01})
+        return [m for m in out if any(self._send_keys(p, m) for p in self.settings.parts)]
+
+    def _send_keys(self, part: dict[str, Any], mix: dict[str, Any]) -> list[str]:
+        """The part's sends into a monitor, only where it's turned up and switched on there."""
+        return [f"line/ch{c}/aux{a}" for c in part["channels"] for a in mix["auxes"]
+                if self._db(f"line/ch{c}/aux{a}") > DOWN_DB and self.link.get(f"line/ch{c}/assign_aux{a}", 1.0) > 0.5]
+
+    def _learn_monitors(self, old: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        """(what to save, names). A part that isn't playing keeps what was heard before, if its send hasn't moved."""
+        new, names = dict(old), []
+        heard = {}
+        for p in self.settings.parts:
+            vocal = p["kind"] == "vox"
+            if self.levels.average(p["channels"], vocal)[1] >= LEARN_S:
+                heard[p["id"]] = self.levels.preamp(p["channels"], vocal)
+        for m in self.monitor_mixes():
+            if not m["pre1"]:
+                continue
+            was = old.get(m["id"], {})
+            before = was.get("sends", {}) if was.get("name") == m["name"] else {}
+            sends = {}
+            for p in self.settings.parts:
+                keys = self._send_keys(p, m)
+                if not keys:
+                    continue
+                db, level, b = round(self._db(keys[0]), 1), heard.get(p["id"]), before.get(p["id"])
+                if level is None and b and min(abs(b["send"] - db), abs(b["was"] - db)) < 0.15:
+                    sends[p["id"]] = b
+                else:
+                    sends[p["id"]] = {"send": db, "was": db, "level": None if level is None else round(level, 1)}
+            new[m["id"]] = {"name": m["name"], "at": time.time(), "sends": sends}
+            names.append(m["name"])
+        return new, names
+
+    def _check_monitors(self, playing: set[str]) -> tuple[list[Monitor], list[str]]:
+        """What a soundcheck will set in the monitors, and what to say about the ones it won't."""
+        saved, out, why = self.settings.preset["monitors"], [], []
+        for m in self.monitor_mixes():
+            got = saved.get(m["id"])
+            if not m["pre1"]:
+                why.append(f"{m['name']} isn't set to Pre 1 on the desk, so it's left alone.")
+            elif got and got["name"] != m["name"]:
+                why.append(f"{m['name']} was called {got['name']} when you learned it, so it's left alone. Learn it again.")
+            elif got:
+                sends = [Send(p["id"], {k: self._db(k) for k in keys}, x["send"], x["level"]) for p in self.settings.parts
+                         if p["id"] in playing and (x := got["sends"].get(p["id"])) and x["level"] is not None
+                         and (keys := self._send_keys(p, m))]
+                if sends:
+                    out.append(Monitor(m["id"], m["name"], sends))
+        return out, why
+
+    # ------------------------------------------------------------------ what Learn saved, touched up by hand
+
+    def touch_up(self, what: str, part_id: str, to: float | None, mix: str = "") -> None:
+        """Change one thing Learn saved. `to` None: back to what was learned. The desk doesn't move."""
+        with self._lock:
+            self._idle()
+            part, preset, pa = self._part(part_id), self.settings.preset, self.pa
+            learned = preset["learned"].get(pa)
+            if to is not None and not -100 <= to <= 100:
+                raise Refused("That's out of range.")
+            name, where = part["name"], f"{preset['name']}, {PAS[pa]}"
+            if what == "send":
+                x = preset["monitors"].get(mix, {}).get("sends", {}).get(part_id)
+                if x is None:
+                    raise Refused(f"{name} hasn't been learned in that monitor.")
+                x["send"] = x["was"] if to is None else round(max(DOWN_DB + 1, min(6.0, to)), 1)
+                name, where = f"{name} in {preset['monitors'][mix]['name']}", preset["name"]
+                text = db_text(x["send"])
+            elif learned is None:
+                raise Refused(f"Nothing has been learned for {where} yet.")
+            elif what == "target":
+                was = learned.get("targets", {}).get(part_id)
+                if to is None and was is None:
+                    raise Refused(f"{name} wasn't heard when you learned this.")
+                value = round(max(TARGET_MIN, min(TARGET_MAX, float(was if to is None else to))) * 2) / 2
+                preset["targets"][pa][part_id] = value
+                text = "target " + db_text(value)
+            elif what in ("fader", "pan"):
+                pan = self._pan_key(part)
+                keys = [pan] if what == "pan" else self._fader_keys(part, pa)
+                saved = learned["faders"] if what == "fader" else learned.get("pans", {})
+                keys = [k for k in keys if k in saved]
+                if not keys:
+                    raise Refused(f"{name} has no {what} saved here.")
+                was = learned.setdefault("was", {})
+                for k in keys:
+                    was.setdefault(k, saved[k])
+                    if to is None:
+                        saved[k] = was[k]
+                    elif what == "pan":
+                        saved[k] = round(max(0.0, min(1.0, 0.5 + to / 200)), 5)
+                    else:
+                        saved[k] = round(fader_raw(max(OFF_DB, min(10.0, to))), 5)
+                text = f"pan {pan_text(saved[keys[0]])}" if what == "pan" else f"fader {db_text(fader_db(saved[keys[0]]))}"
+            else:
+                raise Refused("No such button.")
+            self.settings.save()
+            tonight = what in ("fader", "pan") and self._tonight(preset, pa)
+            note = " Tonight's soundcheck still comes back first." if tonight else ""
+            self.say(f"{name}: {text} in {where}. The desk hasn't moved.{note}")
+
+    def forget_monitor(self, mix: str) -> None:
+        with self._lock:
+            self._idle()
+            got = self.settings.preset["monitors"].pop(mix, None)
+            if got is None:
+                raise Refused("That monitor hasn't been learned.")
+            self.settings.save()
+            self.say(f"Forgot {got['name']} in {self.settings.preset['name']}. "
+                     "A soundcheck leaves it alone until you learn it again.")
+
+    def _learned_view(self, pa: str, known: bool) -> dict[str, Any]:
+        """Everything Learn saved for the preset in use, next to what it was before any touching up."""
+        preset = self.settings.preset
+        learned = preset["learned"].get(pa)
+        was = (learned or {}).get("was", {})
+        rows = []
+        for p in self.settings.parts if learned else []:
+            key, pan = self._fader_keys(p, pa)[0], self._pan_key(p)
+            fader, side = learned["faders"].get(key), learned.get("pans", {}).get(pan)
+            rows.append({
+                "id": p["id"], "heard": p["id"] in learned.get("heard", []), "muted": p["id"] in preset["mutes"],
+                "target": self.settings.target(p, pa), "target_was": learned.get("targets", {}).get(p["id"]),
+                "fader": None if fader is None else round(fader_db(fader), 1),
+                "fader_was": None if fader is None else round(fader_db(was.get(key, fader)), 1),
+                "pan": None if side is None else round((side - 0.5) * 200),
+                "pan_was": None if side is None else round((was.get(pan, side) - 0.5) * 200)})
+        desk = {m["id"]: m for m in self.monitor_mixes()} if known else {}
+        mixes = []
+        for i in sorted(set(desk) | set(preset["monitors"]), key=int):
+            got, m = preset["monitors"].get(i), desk.get(i)
+            now = {p["id"]: round(self._db(k[0]), 1) for p in self.settings.parts if m and (k := self._send_keys(p, m))}
+            mixes.append({"id": i, "name": m["name"] if m else got["name"] if got else "", "at": got["at"] if got else None,
+                          "pre1": m is None or m["pre1"], "now": now,
+                          "sends": {k: {"send": v["send"], "was": v["was"], "heard": v["level"] is not None}
+                                    for k, v in got["sends"].items()} if got else {}})
+        return {"at": learned["at"] if learned else None, "rows": rows, "monitors": mixes}
 
     # ------------------------------------------------------------------ settings only: nothing moves
 
@@ -513,15 +669,20 @@ class AutoMix:
                 else:
                     targets[p["id"]] = round(max(TARGET_MIN, min(TARGET_MAX, level - line)) * 2) / 2
             pans: dict[str | None, float] = {k: v for k, v in self._pans_now().items()}
-            learned = {"at": time.time(), "faders": self._faders_now(), "pans": pans, "heard": sorted(targets)}
+            learned = {"at": time.time(), "faders": self._faders_now(), "pans": pans, "heard": sorted(targets),
+                       "targets": dict(targets)}
+            monitors, mixes = self._learn_monitors(preset["monitors"])
             mutes = [x["id"] for x in self.settings.parts + self.settings.extras if self.desk_muted(x)]
-            plan = Plan(f"Save this mix as {preset['name']}, {PAS[pa]}?", done=f"Learned {preset['name']} for {PAS[pa]}.")
+            plan = Plan(f"Save this mix as {preset['name']}, {PAS[pa]}?",
+                        done=f"Learned {preset['name']} for {PAS[pa]}. It's all on the Learned screen.")
             plan.lines.append(f"Faders and mutes as they are now ({len(mutes)} muted)")
             sides = [f"{p['name']} {pan_text(v)}" for p in self.settings.parts
                      if (v := pans.get(self._pan_key(p))) is not None and pan_text(v) != "C"]
             plan.lines.append("Pans: " + ", ".join([*sides, "the rest in the centre"] if sides else ["all in the centre"]))
             names = {p["id"]: p["name"] for p in self.settings.parts}
             plan.lines += [f"{names[i]}: target {db_text(t)}" for i, t in targets.items()]
+            if mixes:
+                plan.lines.append(f"Monitors: {', '.join(mixes)}")
             if missing:
                 plan.warnings.append(f"Not heard for {LEARN_S:.0f} seconds: {', '.join(missing)}. Their targets stay.")
             if preset["learned"].get(pa):
@@ -532,6 +693,7 @@ class AutoMix:
                 preset["targets"][pa].update(targets)
                 preset["learned"][pa] = learned
                 preset["mutes"] = mutes
+                preset["monitors"] = monitors
                 self.settings.save()
 
             plan.then = save
@@ -592,7 +754,7 @@ class AutoMix:
 
     def _meters(self, t: float, after: dict[int, float], raw: dict[int, float]) -> None:
         """From the link's thread, 20 times a second. Hands over and gets out of the way."""
-        self.levels.add(t, after)
+        self.levels.add(t, after, raw)
         self._live.append((t, after, self.link.meter_level))
         if self.tap is not None:
             mic = self.settings.d["mic"]["channel"]
@@ -742,7 +904,7 @@ class AutoMix:
 
     # ------------------------------------------------------------------ soundcheck
 
-    def ask_soundcheck(self, mode: str) -> None:
+    def ask_soundcheck(self, mode: str, monitors: bool = True) -> None:
         with self._lock:
             if mode not in ("fly", "steps"):
                 raise Refused("Pick On the fly or Step by step.")
@@ -751,10 +913,19 @@ class AutoMix:
             if pa is None:
                 raise Refused("The desk isn't set for 0.05 FOH or House FOH. Pick one first.")
             plan = Plan(f"Start the soundcheck: {preset['name']}, {PAS[pa]}?", go="Start", done="Soundcheck running.",
-                        then=lambda: self._start_check(mode, pa))
+                        then=lambda: self._start_check(mode, pa, monitors))
             for item in self.settings.parts + self.settings.extras:
                 self._add_mute(plan, item, item["id"] in preset["mutes"])
             plan.lines.append("Faders move by themselves, up to 6 dB either way from where they are now")
+            if monitors:
+                mixes, why = self._check_monitors({p["id"] for p in self.settings.parts} - set(preset["mutes"]))
+                plan.warnings += why
+                if mixes:
+                    plan.lines.append(f"Then the monitors: {', '.join(m.name for m in mixes)}. Back to what you learned, 6 dB "
+                                      "either way at most, and a singer's mic only 3 dB up")
+                else:
+                    plan.warnings.append(f"No monitors to set: none have been learned in {preset['name']}. Get them right once "
+                                         "with everyone playing, then press Learn.")
             problem = self._level_problem(pa)
             if problem:
                 plan.warnings.append(f"It won't set the overall level. {problem}")
@@ -777,14 +948,16 @@ class AutoMix:
             problem = "Main is muted."
         return problem
 
-    def _start_check(self, mode: str, pa: str) -> None:
+    def _start_check(self, mode: str, pa: str, monitors: bool) -> None:
         preset, s = self.settings.preset, self.settings
         self._check_before = (dict(self.link.state), copy.deepcopy(s.d))
         parts = [Part(p["id"], p["name"], p["kind"], p["channels"], {k: self._db(k) for k in self._fader_keys(p, pa)})
                  for p in s.parts if p["id"] not in preset["mutes"]]
         overall = None if self._level_problem(pa) else Overall(
             preset["level"][pa], preset["ceiling"], {k: self._db(k) for k in self._masters(pa)})
-        self.check = Soundcheck(parts, lambda i: s.target(s.item(i), pa), mode, overall)
+        mixes = self._check_monitors({p.id for p in parts})[0] if monitors else []
+        self._mon_keys |= {k for m in mixes for x in m.sends for k in x.faders}
+        self.check = Soundcheck(parts, lambda i: s.target(s.item(i), pa), mode, overall, mixes)
 
     def soundcheck_do(self, what: str, part: str = "", mode: str = "", step: int = 0) -> None:
         with self._lock:
@@ -824,6 +997,7 @@ class AutoMix:
         faders = {k: v + p.offset for p in c.parts for k, v in p.faders.items()}
         if c.overall:
             faders |= {k: v + c.overall.offset for k, v in c.overall.faders.items()}
+        faders |= {k: v + x.offset for m in c.monitors for x in m.sends for k, v in x.faders.items()}
         # the desk may still be repeating earlier moves back, so go by what was sent
         self.link.state.update({k: fader_raw(v) for k, v in faders.items() if abs(fader_db(self.link.get(k)) - v) > 0.01})
         moved = {k: float(state[k]) for k in faders if abs(self.link.get(k) - float(state.get(k, 0.0))) > 0.001}
@@ -843,6 +1017,10 @@ class AutoMix:
         note += f" Not set: {', '.join(left)}." if left else ""
         if c.overall and c.overall.note:
             note += f" FOH level: {c.overall.note}."
+        done = [m for m in c.monitors if m.state == "set"]
+        note += f" Monitors set: {', '.join(m.name for m in done)}." if done else ""
+        limit = [m.name for m in done if any(x.short for x in m.sends)]
+        note += f" Something reached its limit in {', '.join(limit)}: see the Soundcheck screen." if limit else ""
         self.say(f"Locked. {self.settings.preset['name']} is soundchecked for {PAS[pa]}.{note}")
         sent = {k: fader_raw(v) for k, v in faders.items() if k in moved}
         if sent:
@@ -1271,6 +1449,7 @@ class AutoMix:
                 "mic": {"channel": mic["channel"], "problem": self.mic_problem() if known else "", "spare": spare,
                         "db": None if level is None else round(level, 1), "raw": self._mic_raw(1.0), "calibrated_at": mic["at"],
                         "over": level is not None and level > preset["ceiling"]},
+                "learned": self._learned_view(pa, known),
                 "soundcheck": self.check.view() if self.check else None, "analysis": self.analysis,
                 "tune": self.tuner.view() if known else None,
                 "speakers": self.speakers, "has_usual": bool(s.d["speakers_usual"]), "noise": self.noise,

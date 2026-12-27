@@ -36,6 +36,8 @@ FULL_DB, FULL_S = -2.0, 0.5  # this close to full scale for this long is feedbac
 JUMP_DB, JUMP_S = 12.0, 1.0  # a singer's mic this far over their loudest singing for this long
 FOH_UP_S, FOH_DOWN_S = 0.5, 2.0  # dB a second for the overall level
 FOH_OK_DB, FOH_ROUNDS = 1.0, 5
+MON_UP_S, MON_DOWN_S = 0.5, 1.0  # dB a second in a monitor
+MON_VOX_UP_DB = 3.0  # a singer's mic goes up less in a monitor: that's where feedback starts
 ORDER = {"drums": 0, "bass": 1, "keys": 2, "gtr": 3, "pad": 4, "other": 5, "vox": 6}
 
 
@@ -93,11 +95,12 @@ class Part:
     level: float | None = None  # before the fader
     heard: float = 0.0
     set_level: float | None = None
+    preamp: float | None = None  # the same playing, straight off the preamp: what the monitors get
     offset: float = 0.0
     goal: float = 0.0
     short: float = 0.0  # dB still missing because of a limit
     checked: bool = False  # its step-by-step solo turn is done
-    frames: deque[tuple[float, float, float, bool]] = field(default_factory=deque)  # time, dt, dB, band playing
+    frames: deque[tuple[float, float, float, bool, float]] = field(default_factory=deque)  # time, dt, dB, band playing, preamp dB
     last_loud: float = -99.0
     full_s: float = 0.0
     jump_s: float = 0.0
@@ -123,9 +126,39 @@ class Part:
         return self.skipped or self.by_hand or (self.set_level is not None and abs(self.goal - self.offset) < 0.05)
 
     def forget(self) -> None:
-        self.level = self.set_level = None
+        self.level = self.set_level = self.preamp = None
         self.heard, self.by_hand, self.checked, self.short, self.goal, self.top = 0.0, False, False, 0.0, self.offset, -99.0
         self.frames.clear()
+
+
+@dataclass
+class Send:
+    """How much of one part goes into one monitor. More than one key for a stereo pair: they move together."""
+
+    part: str
+    faders: dict[str, float]  # desk key: dB where it started
+    send: float  # what it was when learned, or touched up since
+    level: float  # and how loud the part's preamp was then
+    offset: float = 0.0
+    goal: float = 0.0
+    short: float = 0.0
+    note: str = ""
+    by_hand: bool = False
+    sent: Echoes = field(default_factory=Echoes)
+
+    @property
+    def fader(self) -> float:
+        return next(iter(self.faders.values()))
+
+
+@dataclass
+class Monitor:
+    """One monitor mix, put back to how it was learned: a part that comes in quieter tonight gets turned up by as much."""
+
+    id: str
+    name: str
+    sends: list[Send]
+    state: str = "waiting"  # waiting | moving | set | skipped
 
 
 @dataclass
@@ -157,8 +190,8 @@ class Overall:
 
 class Soundcheck:
     def __init__(self, parts: list[Part], target: Callable[[str], float], mode: str = "fly",
-                 overall: Overall | None = None) -> None:
-        self.parts, self.target, self.overall = parts, target, overall
+                 overall: Overall | None = None, monitors: list[Monitor] | None = None) -> None:
+        self.parts, self.target, self.overall, self.monitors = parts, target, overall, monitors or []
         self.mode = mode
         self.line: float | None = None
         self.state = "running"  # running | locked | stopped
@@ -195,6 +228,7 @@ class Soundcheck:
         """Step by step: (what, part id)."""
         out = [("inst", p.id) for p in sorted((p for p in self.parts if not p.vocal), key=lambda p: ORDER.get(p.kind, 5))]
         out += [("band", "")] + [("vox", p.id) for p in self.parts if p.vocal]
+        out += [("mon", "")] if self.monitors else []
         return out + ([("foh", "")] if self.overall else []) + [("lock", "")]
 
     @property
@@ -237,14 +271,19 @@ class Soundcheck:
             if self.line is None:
                 raise ValueError("Nothing has been heard yet, so there is nothing to compare the singers with.")
             self._aim(self.band)
+        elif what == "mon":
+            for m in self.monitors:
+                m.state = "set" if m.state == "set" else "skipped"
+                for s in m.sends:
+                    s.goal = s.offset
         elif what == "foh" and self.overall:
             self.overall.phase, self.overall.note = "done", "Skipped"
         self._next()
 
     def go_to(self, step: int) -> None:
         step = max(0, min(step, len(self.steps()) - 1))
-        if self.steps()[step][0] in ("vox", "foh") and self.line is None and self.band:
-            raise ValueError("Do the band balance first. The singers and the FOH level are set against it.")
+        if self.steps()[step][0] in ("vox", "mon", "foh") and self.line is None and self.band:
+            raise ValueError("Do the band balance first. Everything after it needs that first.")
         self.step = step
         self.redo_step()
 
@@ -258,6 +297,11 @@ class Soundcheck:
             self.line = None
             for p in self.band:
                 p.forget()
+        elif what == "mon":
+            for m in self.monitors:
+                m.state = "waiting"
+                for s in m.sends:
+                    s.by_hand = False
         elif what == "foh":
             self._redo_overall()
 
@@ -271,7 +315,7 @@ class Soundcheck:
     def stop(self, reason: str = "") -> None:
         self.state, self.reason = "stopped", reason
 
-    def _ours(self, key: str, raw: float, x: Part | Overall) -> bool:
+    def _ours(self, key: str, raw: float, x: Part | Overall | Send) -> bool:
         """The desk repeats our own moves back, sometimes late."""
         return abs(raw - fader_raw(x.faders[key] + x.offset)) <= HAND_RAW or x.sent.ours(self.t, key, raw)
 
@@ -286,6 +330,16 @@ class Soundcheck:
                 p.offset = p.goal = 0.0
                 p.by_hand = touched  # before we touched it, it's just a new place to start from
                 p.sent.clear()
+                return
+        for s in (s for m in self.monitors for s in m.sends):
+            if key in s.faders:
+                if self._ours(key, raw, s):
+                    return
+                s.by_hand = s.offset != 0.0 or s.goal != 0.0 or any(m.state == "set" and s in m.sends for m in self.monitors)
+                s.faders = {k: (fader_db(raw) if k == key else v + s.offset) for k, v in s.faders.items()}
+                s.offset = s.goal = 0.0
+                s.note = "Moved by hand, left alone" if s.by_hand else ""
+                s.sent.clear()
                 return
         o = self.overall
         if o and key in o.faders and o.phase != "done":
@@ -316,7 +370,8 @@ class Soundcheck:
                 p.last_loud = t
         band_on = self.band_on()
         for p in focus:
-            p.frames.append((t, self.dt, p.second[-1], band_on))
+            mic_db = to_db(sum(power((raw or {}).get(c, -120.0)) for c in p.channels))
+            p.frames.append((t, self.dt, p.second[-1], band_on, mic_db))
             while p.frames[0][0] < t - KEEP_S:
                 p.frames.popleft()
         wild = self._runaway(raw or {})
@@ -328,7 +383,9 @@ class Soundcheck:
             self._thought = t
             self._think()
         self.ticks += 1
-        return self._move(2 * self.dt) if self.ticks % 2 == 0 else []
+        out = self._move(2 * self.dt) if self.ticks % 2 == 0 else []
+        # half as often: a monitor can have a dozen sends moving at once
+        return out + (self._move_monitors(4 * self.dt) if self.ticks % 4 == 0 and self.mon_turn() else [])
 
     def band_on(self) -> bool:
         n = len(self.band)
@@ -341,14 +398,15 @@ class Soundcheck:
             sec = to_db(sum(power(x) for x in p.second) / len(p.second))
             p.jump_s = p.jump_s + self.dt if p.vocal and p.set_level is not None and sec > p.top + JUMP_DB else 0.0
             if p.full_s >= FULL_S or p.jump_s >= JUMP_S:
-                self.stop(f"{p.name} suddenly got very loud. Feedback? Whatever was turned up on it is back down.")
+                self.stop(f"{p.name} suddenly got very loud. Feedback? Whatever was turned up on it"
+                          f"{' and in the monitors' if self.monitors else ''} is back down.")
                 return p
         return None
 
     def _take_back(self, p: Part) -> list[tuple[str, float]]:
-        """Holding the faders would keep feedback going, so undo what we turned up: that part, and the overall level."""
+        """Holding the faders would keep feedback going, so undo what we turned up: it, every monitor, the overall level."""
         out = []
-        for x in (p, self.overall):
+        for x in (*(s for m in self.monitors for s in m.sends), p, self.overall):
             if x is not None and x.offset > 0:
                 was, x.offset = x.offset, 0.0
                 for k, start in x.faders.items():
@@ -359,22 +417,24 @@ class Soundcheck:
 
     def _measure(self, p: Part, need: float) -> None:
         with_band = p.vocal
-        frames = [(dt, db) for _, dt, db, on in p.frames if on or not with_band]
+        frames = [(dt, db, mic) for _, dt, db, on, mic in p.frames if on or not with_band]
         p.hiss = False
-        if p.vocal and (secs := sum(dt for dt, _ in frames)) > 0:
-            noise = hiss([db for _, db in frames], len(frames) / secs)
+        if p.vocal and (secs := sum(dt for dt, _, _ in frames)) > 0:
+            noise = hiss([db for _, db, _ in frames], len(frames) / secs)
             p.hiss = noise[-1] and frames[-1][1] > LOUD_HISS_DB
             frames = [f for f, h in zip(frames, noise, strict=True) if not h]
-        cut = proper([db for _, db in frames], p.vocal)
-        good = [(dt, db) for dt, db in frames if db >= cut]
-        p.heard = sum(dt for dt, _ in good)
-        used, total = [], 0.0
-        for dt, db in reversed(good):
+        cut = proper([db for _, db, _ in frames], p.vocal)
+        good = [f for f in frames if f[1] >= cut]
+        p.heard = sum(dt for dt, _, _ in good)
+        used, preamp, total = [], [], 0.0
+        for dt, db, mic in reversed(good):
             used.append(db)
+            preamp.append(mic)
             total += dt
             if total >= need:
                 break
         p.level = loudness(used) if total >= 1.0 else None
+        p.preamp = loudness(preamp) if total >= 1.0 else None
         if p.vocal and len(used) >= 20:
             p.top = max(p.top, percentile(used, 90))
 
@@ -399,10 +459,10 @@ class Soundcheck:
     def _think(self) -> None:
         focus, need = self._focus()
         for p in focus:
-            was = p.set_level
+            was, was_preamp = p.set_level, p.preamp
             self._measure(p, need)
             if was is not None and p.level is not None and p.level < was + LOUDER_DB:
-                p.level = was  # set, and not clearly louder: leave it
+                p.level, p.preamp = was, was_preamp  # set, and not clearly louder: leave it
         if self.mode == "fly":
             base = self.band or self.singers  # no instruments tonight: compare the singers with each other
             ready = [p for p in base if p.heard >= need and p.level is not None and not p.down]
@@ -434,17 +494,25 @@ class Soundcheck:
                 self._aim([p])
             if p.done:
                 self._next()
+        elif what == "mon":
+            if self._monitors_done:
+                self._next()
         else:
             self._finish()
 
+    @property
+    def _monitors_done(self) -> bool:
+        return all(m.state in ("set", "skipped") for m in self.monitors)
+
     def _finish(self) -> None:
-        if self.overall is None or self.overall.phase == "done":
+        if self._monitors_done and (self.overall is None or self.overall.phase == "done"):
             self.lock()
 
     def _complete(self, what: str, p: Part | None) -> bool:
         if p:
             return p.done or (what == "inst" and (p.checked or p.set_level is not None))
-        return {"band": self.line is not None, "foh": self.overall is not None and self.overall.phase == "done"}.get(what, False)
+        return {"band": self.line is not None, "foh": self.overall is not None and self.overall.phase == "done",
+                "mon": self._monitors_done}.get(what, False)
 
     def _next(self) -> None:
         self.step += 1
@@ -467,6 +535,53 @@ class Soundcheck:
                 q.frames.clear()
                 q.heard = 0.0
 
+    # ------------------------------------------------------------------ monitors
+
+    def mon_turn(self) -> bool:
+        """The faders are set and the loud chorus hasn't started: one monitor at a time."""
+        if self.state != "running" or self._monitors_done:
+            return False
+        if self.mode == "steps":
+            return self.now_step[0] == "mon"
+        return self.line is not None and all(p.done for p in self.active)
+
+    def _aim_monitor(self, m: Monitor) -> None:
+        parts = {p.id: p for p in self.active}
+        for s in m.sends:
+            p = parts.get(s.part)
+            s.goal, s.short = s.offset, 0.0
+            if s.by_hand:
+                continue
+            if p is None or p.preamp is None:
+                s.note = "Not heard, left alone"
+                continue
+            want = s.send + s.level - p.preamp - s.fader
+            up = MON_VOX_UP_DB if p.vocal else LIMIT_DB
+            goal = max(-LIMIT_DB, min(up, want, max(0.0, TOP_DB - s.fader)))
+            s.goal = goal if abs(goal - s.offset) >= CLOSE_DB else s.offset
+            s.short = want - s.goal if abs(want - s.goal) > 1.0 else 0.0
+            s.note = f"{abs(s.short):.0f} dB {'low' if s.short > 0 else 'high'}: limit reached" if s.short else ""
+
+    def _move_monitors(self, dt: float) -> list[tuple[str, float]]:
+        m = next(m for m in self.monitors if m.state in ("waiting", "moving"))
+        if m.state == "waiting":
+            self._aim_monitor(m)
+            m.state = "moving"
+        todo = [s for s in m.sends if abs(s.goal - s.offset) > 0.01]
+        if not todo:
+            m.state = "set"
+            return []
+        out: list[tuple[str, float]] = []
+        for s in [s for s in todo if s.goal < s.offset] or todo:
+            was, gap = s.offset, s.goal - s.offset
+            s.offset += math.copysign(min((MON_UP_S if gap > 0 else MON_DOWN_S) * dt, abs(gap)), gap)
+            if abs(s.goal - s.offset) < 0.01:
+                s.offset = s.goal
+            for k, start in s.faders.items():
+                out.append((k, fader_raw(start + s.offset)))
+                s.sent.sent(self.t, k, fader_raw(start + was), out[-1][1])
+        return out
+
     # ------------------------------------------------------------------ overall level
 
     def foh_turn(self) -> bool:
@@ -475,7 +590,7 @@ class Soundcheck:
             return False
         if self.mode == "steps":
             return self.now_step[0] == "foh"
-        return self.line is not None and all(p.done for p in self.active)
+        return self.line is not None and self._monitors_done and all(p.done for p in self.active)
 
     def _hear_mic(self, o: Overall, spl: float, band_on: bool) -> None:
         o.second.append(spl)
@@ -578,6 +693,10 @@ class Soundcheck:
             return say("Soundcheck done", "LOCKED", "Nothing moves by itself now", "ok")
         if self.state == "stopped":
             return say(self.reason or "Stopped", "STOPPED", "Undo puts the faders back", "bad")
+        if self.mon_turn():
+            m = next(m for m in self.monitors if m.state in ("waiting", "moving"))
+            which = f"{self.monitors.index(m) + 1} of {len(self.monitors)}"
+            return say("Keep playing. Setting the monitors", m.name, which, "all")
         if o and self.foh_turn():
             under = _secs(o.need - o.heard) if o.phase == "listen" else "Setting the FOH level"
             return say("Everyone, full gig volume", "ONE LOUD CHORUS", under, "all")
@@ -623,7 +742,7 @@ class Soundcheck:
         steps = []
         for i, (what, pid) in enumerate(self.steps()):
             p = self.part(pid) if pid else None
-            name = p.name if p else {"band": "Band balance", "foh": "FOH level", "lock": "Lock"}[what]
+            name = p.name if p else {"band": "Band balance", "mon": "Monitors", "foh": "FOH level", "lock": "Lock"}[what]
             if p and p.skipped:
                 note = "Skipped"
             elif what == "inst" and p:
@@ -632,6 +751,7 @@ class Soundcheck:
                 note = "Set" if p.done and not p.by_hand else "By hand" if p.by_hand else "Over the band"
             else:
                 note = {"band": "Chorus, no vocals. Sets the 0 line", "lock": "Faders stop moving",
+                        "mon": f"{len(self.monitors)} mixes, back to what you learned",
                         "foh": f"Target {o.target:.0f} dB at the mic" if o else ""}[what]
             state = "now" if i == self.step else "done" if self._complete(what, p) else "next"
             steps.append({"name": name, "note": note, "state": state})
@@ -642,6 +762,9 @@ class Soundcheck:
             "part": self.now_step[1] if self.mode == "steps" else "",
             "foh": {"target": o.target, "ceiling": o.ceiling, "now": None if o.now is None else round(o.now, 1), "phase": o.phase,
                     "offset": round(o.offset, 1), "note": o.note, "heard": round(min(1.0, o.heard / o.need), 2)} if o else None,
+            "monitors": [{"id": m.id, "name": m.name, "state": m.state, "moved": sum(abs(s.offset) >= CLOSE_DB for s in m.sends),
+                          "sends": [{"part": s.part, "start": round(s.fader, 1), "now": round(s.fader + s.offset, 1),
+                                     "note": s.note} for s in m.sends]} for m in self.monitors],
         }
 
     @staticmethod
