@@ -1,8 +1,8 @@
 """Updates: looks for a newer release on GitHub, and installs it when Glen presses Update.
 
-It looks shortly after the app opens, then every four hours; no internet is not a problem. Nothing is downloaded until Update is
-pressed, and never while Control is on or something is running. The installer's SHA-256 has to match the one GitHub
-gives. The same idea as DMX Suite's `dmx_suite/update.py`.
+It looks shortly after the app opens, then every four hours; no internet is not a problem. Nothing is downloaded until
+Update is pressed, and never while Control is on or something is running. The installer's SHA-256 has to match the one
+GitHub gives. The same idea as DMX Suite's `dmx_suite/update.py`.
 
 Hand-over: `run_installer` starts the installer silently with /UPDATE=1. Once Windows has had its Yes, the installer
 makes the mutex STARTED (installer/auto-mix.iss). It waits for CLOSING, which this app holds until it's gone, then
