@@ -8,11 +8,12 @@ Owner: Glen (bass, sound, lights). Plain, short Australian English on screen. Sc
 - Faders move by themselves only while a soundcheck runs: 6 dB either way at most. After it locks, nothing does. No live vocal riding.
 - Quieter things first, faders next, louder things last.
 - Never store or log the desk's access code (`permissions/`).
-- Updates only when Glen presses Update, never with Control on or anything running. The GitHub key never goes in a log, the screen's state, MCP or the repo.
+- Updates only when Glen presses Update, never with Control on or anything running.
 - MCP is read-only until Glen says otherwise.
+- This repo is public (Glen, 27/12/2026): no keys, serial numbers, addresses or personal details in code, docs, tests or commit messages.
 
 ## Layout
-`desk/protocol.py` packets, `desk/link.py` live connection, `desk/scale.py` measured fader scale, `desk/sim.py` pretend 24R, `levels.py` loudness average, `settings.py` band and presets, `soundcheck.py` the automatic soundcheck (no network, no clock: test it with made-up bands), `analyse.py`, `speakers.py`, `tune.py` GEQ sums only, `tuner.py` measures and sets them, `match.py` left / right, sub, cab and crossover sums, `core.py` joins it all to the desk, `update.py` updates from GitHub releases (a new `__version__` on main makes one, once the build passes), `keystore.py` its key, `web/` screen, `mcp_server.py` Claude, `installer/` Windows setup file (`try.ps1` installs and uses it on GitHub's Windows machine).
+`desk/protocol.py` packets, `desk/link.py` live connection, `desk/scale.py` measured fader scale, `desk/sim.py` pretend 24R, `levels.py` loudness average, `settings.py` band and presets, `soundcheck.py` the automatic soundcheck (no network, no clock: test it with made-up bands), `analyse.py`, `speakers.py`, `tune.py` GEQ sums only, `tuner.py` measures and sets them, `match.py` left / right, sub, cab and crossover sums, `core.py` joins it all to the desk, `update.py` updates from GitHub releases (a new `__version__` on main makes one, once the build passes), `web/` screen, `mcp_server.py` Claude, `installer/` Windows setup file (`try.ps1` installs and uses it on GitHub's Windows machine).
 
 ## Checks
 `ruff check auto_mix tests && mypy auto_mix && python -m pytest -q`. The app needs only the standard library; keep it that way. No build step for the screen.

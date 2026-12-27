@@ -5,7 +5,7 @@ Sets the band's FOH mix on a PreSonus StudioLive 24R at soundcheck, to targets l
 **Every kind of desk change except Tune PA's GEQs has been tried on the real 24R with the amps off. A soundcheck with the band hasn't, so don't rely on it at a gig yet.**
 
 ## Install
-Run `0.05-AUTO-MIX-Setup-x.y.z.exe` (on GitHub: Actions > Windows installer > newest run > auto-mix-installer). It isn't signed, so Windows may warn: More info > Run anyway. Leave the firewall box ticked, or the desk's meters won't arrive. "0.05 AUTO MIX (pretend desk)" in the Start menu needs no mixer.
+Run `0.05-AUTO-MIX-Setup-x.y.z.exe` from [Releases](https://github.com/Glen36-repo/0.05-auto-mix/releases/latest). It isn't signed, so Windows may warn: More info > Run anyway. Leave the firewall box ticked, or the desk's meters won't arrive. "0.05 AUTO MIX (pretend desk)" in the Start menu needs no mixer.
 
 ## Using it
 - It starts **View only**. The desk can't be changed until you press that button and it turns into **Control ON**. STOP turns it off again.
@@ -56,3 +56,6 @@ Preamp gain, 48V, monitor mixes, channel and Main EQ, compression, and any chann
 Tick the box in the installer. Claude can read the mix, soundcheck, analysis and PA tuning, but can't change anything. The app has to be running.
 
 Presets, settings, backups and log: `%LOCALAPPDATA%\0.05 AUTO MIX`. Uninstalling leaves them.
+
+## Licence
+MIT, see [LICENSE](LICENSE). Not made or backed by PreSonus.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 (27/12/2026)
+- Updates need no GitHub key: the code and its releases are public now, under the MIT licence.
+- Install this one by hand. The ones after it come through the Updates button.
+
 ## 0.6.0 (27/12/2026)
 - **Updates from inside the app.** The Updates button at the top. With internet and the GitHub key, the app looks for a new version shortly after it opens and offers it. It downloads, checks the file, updates and opens again. It never updates by itself, and not with Control on or a soundcheck, speaker check or Tune PA running. The desk keeps its mix.
 - The key is pasted once per PC, kept scrambled by Windows for that user, and shared with Studio Mix Live. It's never shown, logged or given to Claude.

@@ -176,13 +176,11 @@ function drawUpdate(u) {
   U.hidden = !u.can_install; U.classList.toggle('go', ready); put(U, ready ? 'Update to ' + u.found : 'Updates');
   put($('#upver'), u.version); put($('#uptext'), u.text);
   $('#upask').hidden = $('#upgo').hidden = !ready; put($('#upgo'), 'Update to ' + u.found);
-  $('#upgo').disabled = $('#upcheck').disabled = busy; $('#upcheck').hidden = !u.has_key;
-  put($('#upkey button'), u.has_key ? 'Change key' : 'Save key');
+  $('#upgo').disabled = $('#upcheck').disabled = busy;
 }
-U.onclick = () => { $('#keytext').value = ''; $('#updlg').showModal(); };
+U.onclick = () => $('#updlg').showModal();
 $('#upcheck').onclick = () => act('update_check');
 $('#upgo').onclick = () => act('update');
-$('#upkey').onsubmit = (e) => { e.preventDefault(); act('update_key', { key: $('#keytext').value }); $('#keytext').value = ''; };
 
 $('#yes').onclick = () => act('confirm', { token: asked });
 $('#no').onclick = () => act('cancel');

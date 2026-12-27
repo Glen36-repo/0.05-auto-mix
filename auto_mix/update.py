@@ -1,8 +1,8 @@
 """Updates: looks for a newer release on GitHub, and installs it when Glen presses Update.
 
-The repo is private, so this needs the key in keystore.py. It looks once, shortly after the app opens; no internet is
-not a problem. Nothing is downloaded until Update is pressed, and never while Control is on or something is running.
-The installer's SHA-256 has to match the one GitHub gives. The same idea as DMX Suite's `dmx_suite/update.py`.
+It looks once, shortly after the app opens; no internet is not a problem. Nothing is downloaded until Update is
+pressed, and never while Control is on or something is running. The installer's SHA-256 has to match the one GitHub
+gives. The same idea as DMX Suite's `dmx_suite/update.py`.
 
 Hand-over: `run_installer` starts the installer silently with /UPDATE=1. Once Windows has had its Yes, the installer
 makes the mutex STARTED (installer/auto-mix.iss). It waits for CLOSING, which this app holds until it's gone, then
@@ -26,7 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import __version__, keystore
+from . import __version__
 
 RELEASES = "https://api.github.com/repos/Glen36-repo/0.05-auto-mix/releases?per_page=10"
 ASSET = re.compile(r"0\.05-AUTO-MIX-Setup-[\d.]+\.exe")
@@ -40,16 +40,14 @@ def version(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.removeprefix("v").split("."))
 
 
-def _get(url: str, key: str, kind: str, timeout: float) -> Any:
+def _get(url: str, kind: str, timeout: float) -> Any:
     req = urllib.request.Request(url, headers={"Accept": kind, "User-Agent": "0.05-AUTO-MIX"})
-    # unredirected: GitHub sends the download on to another server, which must not be given the key
-    req.add_unredirected_header("Authorization", f"Bearer {key}")
     return urllib.request.urlopen(req, timeout=timeout)
 
 
-def latest(key: str) -> dict[str, Any] | None:
+def latest() -> dict[str, Any] | None:
     """The newest release with an installer: {version, name, url, digest}. None if nothing is released yet."""
-    with _get(os.environ.get("AUTO_MIX_UPDATE_URL") or RELEASES, key, "application/vnd.github+json", 8) as r:
+    with _get(os.environ.get("AUTO_MIX_UPDATE_URL") or RELEASES, "application/vnd.github+json", 8) as r:
         for rel in json.load(r):
             for a in rel["assets"]:
                 if not rel["draft"] and not rel["prerelease"] and ASSET.fullmatch(a["name"]):
@@ -58,13 +56,13 @@ def latest(key: str) -> dict[str, Any] | None:
     return None
 
 
-def download(file: dict[str, Any], key: str, folder: Path) -> Path:
+def download(file: dict[str, Any], folder: Path) -> Path:
     """The installer, in `folder` (emptied first). ValueError if it isn't exactly the file GitHub lists."""
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.iterdir():
         old.unlink()
     part, got = folder / "download.part", hashlib.sha256()
-    with _get(file["url"], key, "application/octet-stream", 30) as r, open(part, "wb") as f:
+    with _get(file["url"], "application/octet-stream", 30) as r, open(part, "wb") as f:
         while chunk := r.read(1 << 18):
             got.update(chunk)
             f.write(chunk)
@@ -111,28 +109,19 @@ class Updater:
         self.hook: Callable[[Path], bool] | None = None  # set by the window: runs the installer, then closes the app
         self.found: dict[str, Any] | None = None
         self.state, self.text = "idle", ""  # idle | downloading | installing
-        self.has_key = False
         self._lock = threading.Lock()
 
     def view(self) -> dict[str, Any]:
         return {"version": __version__, "found": self.found["version"] if self.found else None, "state": self.state,
-                "text": self.text, "has_key": self.has_key, "can_install": self.hook is not None}
+                "text": self.text, "can_install": self.hook is not None}
 
-    def check(self, key: str | None = None) -> bool:
+    def check(self) -> bool:
         """Look now. True if GitHub answered."""
-        key = key or keystore.load()
-        self.has_key = key is not None
-        if key is None:
-            self.text = "Paste the GitHub key to get updates."
-            return False
         try:
-            new = latest(key)
+            new = latest()
             self.found = new if new and version(new["version"]) > version(__version__) else None
         except urllib.error.HTTPError as e:
-            self.text = {401: "GitHub doesn't accept the key. It may have run out: make a new one and paste it here.",
-                         403: "GitHub said no for now. Try again later.",
-                         404: "The key works but can't see Auto Mix. Give it the 0.05-auto-mix repository."}.get(
-                             e.code, f"GitHub answered {e.code}. Try again later.")
+            self.text = f"GitHub answered {e.code}. Try again later."
             return False
         except (OSError, ValueError, KeyError, TypeError):
             self.text = "Couldn't reach GitHub. No internet?"
@@ -148,19 +137,6 @@ class Updater:
 
         threading.Thread(target=go, name="update-check", daemon=True).start()
 
-    def set_key(self, key: str) -> None:
-        """Keep a pasted key, if GitHub takes it."""
-        key = key.strip()
-        if not re.fullmatch(r"[A-Za-z0-9_]{20,255}", key):
-            self.text = "That doesn't look like a GitHub key. It starts with github_pat_."
-        elif self.check(key):
-            try:
-                keystore.save(key)
-            except OSError as e:
-                self.has_key, self.text = False, f"The key works but wasn't kept: {e}"
-        else:
-            self.has_key = keystore.load() is not None
-
     def install(self) -> None:
         """Download, check and hand over, in the background."""
         found, hook = self.found, self.hook
@@ -175,7 +151,7 @@ class Updater:
 
         def go() -> None:
             try:
-                setup = download(found, keystore.load() or "", self.folder)
+                setup = download(found, self.folder)
                 why = self.blocked()  # a soundcheck may have started meanwhile
                 if why:
                     raise ValueError(why)
