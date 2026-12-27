@@ -3,7 +3,6 @@
 ## 0.6.0 (27/12/2026)
 - **Updates from inside the app.** The Updates button at the top. With internet and the GitHub key, the app looks for a new version shortly after it opens and offers it. It downloads, checks the file, updates and opens again. It never updates by itself, and not with Control on or a soundcheck, speaker check or Tune PA running. The desk keeps its mix.
 - The key is pasted once per PC, kept scrambled by Windows for that user, and shared with Studio Mix Live. It's never shown, logged or given to Claude.
-- Fixed: after putting pans back, the app could say some monitor pans didn't come back when the desk was only slow to answer. It now waits up to 2 seconds.
 - This version still has to be installed by hand. The ones after it don't.
 
 ## 0.5.1 (25/12/2026)

@@ -384,9 +384,10 @@ def test_pans_are_kept_for_each_pa(app, desk):
 def test_if_the_monitors_turn_too_the_pans_go_back_and_it_says_so(app, desk):
     _pan_scene(app, desk)
     desk.pans_follow = True
-    for k in [k for k in desk.values if k.startswith(("line/ch2/", "line/ch11/")) and k.endswith("_pan")]:
+    moved = [k for k in desk.values if k.startswith(("line/ch2/", "line/ch11/")) and k.endswith("_pan")]
+    for k in moved:
         desk.move(k, desk.values[k.split("aux")[0] + "pan"])
-    wait(lambda: abs(app.link.get("line/ch2/aux3_pan") - 0.3) < 1e-3, what="monitor pan seen")
+    wait(lambda: all(abs(app.link.get(k) - desk.values[k]) < 1e-3 for k in moved), what="monitor pans seen")
     app.set_control(True)
     do(app, lambda: app.ask_preset("full"))
     assert desk.values["line/ch2/pan"] == pytest.approx(0.3, abs=1e-3)
