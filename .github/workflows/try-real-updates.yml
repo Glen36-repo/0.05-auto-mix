@@ -1,0 +1,23 @@
+name: Try real updates
+on:
+  push:
+    branches: [try-real-updates]
+permissions: {}
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {app: studio, old: 0.8.1}
+          - {app: studio, old: 0.8.3}
+          - {app: auto-mix, old: 0.6.1}
+          - {app: dmx, old: 0.25.0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -u tools/try_real_update.py ${{ matrix.app }} ${{ matrix.old }}
