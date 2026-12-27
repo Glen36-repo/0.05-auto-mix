@@ -1102,9 +1102,13 @@ class AutoMix:
             return ""
         for k in plan.pans:
             self.link.write(k, old[k])
-        time.sleep(0.3)
-        real = self.link.fetch_state()
-        still = [k for k, v in others.items() if abs(float(real.get(k, v)) - v) > 0.003]
+        still: list[str] = []
+        for _ in range(6):  # the desk can take a moment
+            time.sleep(0.3)
+            real = self.link.fetch_state()
+            still = [k for k, v in others.items() if abs(float(real.get(k, v)) - v) > 0.003]
+            if not still:
+                break
         log.warning("monitor pans followed Main's: %s", still or "all back")
         return " Pans were put back: on this desk they turn the monitors' pans too." + (
             " Check the stereo monitor mixes, some pans there didn't come back." if still else "")
