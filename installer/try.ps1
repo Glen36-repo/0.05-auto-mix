@@ -1,6 +1,6 @@
 # Install the finished setup file for real, open the app on the pretend desk, talk to Claude's tools, uninstall.
 # For the build machine only.
-param([Parameter(Mandatory)] [string] $Setup)
+param([Parameter(Mandatory)] [string] $Setup, [Parameter(Mandatory)] [string] $Newer)
 $ErrorActionPreference = "Stop"
 $app = Join-Path $env:ProgramFiles "0.05 AUTO MIX"
 $data = Join-Path $env:TEMP "auto-mix-try"
@@ -27,6 +27,11 @@ Start-Sleep 5
 $ok = $LASTEXITCODE
 Stop-Process $bg
 if ($ok -ne 0) { throw "Claude's tools don't answer" }
+
+.build-venv\Scripts\python.exe installer\try_update.py (Join-Path $app "0.05 AUTO MIX.exe") $Newer
+if ($LASTEXITCODE -ne 0) { throw "it didn't update itself" }
+Get-Process "0.05 AUTO MIX" -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 2
 
 $p = Start-Process (Join-Path $app "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
 Start-Sleep 3

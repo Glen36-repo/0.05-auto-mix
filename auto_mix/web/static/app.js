@@ -127,6 +127,7 @@ function draw(d) {
   drawTune($('#tune'), d, view === 'tune', error || d.message, !!error);
   playNoise(d.noise.on && d.noise.page === page, d.noise);
   drawMic(d);
+  drawUpdate(d.update);
   const A = $('#ask');
   if (d.ask && asked !== d.ask.token) {
     asked = d.ask.token; put($('h2', A), d.ask.title);
@@ -168,6 +169,20 @@ function drawMic(d) {
   put($('#miclive'), !d.mic.channel ? '' : d.mic.raw === null ? 'No meters yet' : d.mic.db !== null ? `Now ${d.mic.db.toFixed(1)} dB in the room` : `Desk meter ${num(d.mic.raw)} dB`);
   put($('#micbad'), error || (d.mic.channel ? d.mic.problem : '')); $('#micbad').hidden = !$('#micbad').textContent; $('#cal').hidden = !d.mic.channel;
 }
+
+const U = $('#updates');
+function drawUpdate(u) {
+  const ready = !!u.found && u.can_install, busy = u.state !== 'idle';
+  U.hidden = !u.can_install; U.classList.toggle('go', ready); put(U, ready ? 'Update to ' + u.found : 'Updates');
+  put($('#upver'), u.version); put($('#uptext'), u.text);
+  $('#upask').hidden = $('#upgo').hidden = !ready; put($('#upgo'), 'Update to ' + u.found);
+  $('#upgo').disabled = $('#upcheck').disabled = busy; $('#upcheck').hidden = !u.has_key;
+  put($('#upkey button'), u.has_key ? 'Change key' : 'Save key');
+}
+U.onclick = () => { $('#keytext').value = ''; $('#updlg').showModal(); };
+$('#upcheck').onclick = () => act('update_check');
+$('#upgo').onclick = () => act('update');
+$('#upkey').onsubmit = (e) => { e.preventDefault(); act('update_key', { key: $('#keytext').value }); $('#keytext').value = ''; };
 
 $('#yes').onclick = () => act('confirm', { token: asked });
 $('#no').onclick = () => act('cancel');

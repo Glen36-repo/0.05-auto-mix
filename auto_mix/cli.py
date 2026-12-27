@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import __version__
 from .settings import data_dir
+from .update import Updater, run_installer
 
 DEFAULT_PORT = 8765
 
@@ -86,7 +87,7 @@ def run_app(a: argparse.Namespace) -> int:
     logging.info("%s %s at %s", title, __version__, url)
     try:
         if not a.no_window:
-            return _window(title, url, a.smoke_test)
+            return _window(title, url, a.smoke_test, None if a.sim else app.updater)
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
@@ -116,7 +117,7 @@ def _already_open(url: str) -> bool:
         return False
 
 
-def _window(title: str, url: str, smoke: float | None) -> int:
+def _window(title: str, url: str, smoke: float | None, updater: Updater | None = None) -> int:
     try:
         import webview
     except ImportError:
@@ -131,6 +132,17 @@ def _window(title: str, url: str, smoke: float | None) -> int:
             return 0
     result = [0]
     win = webview.create_window(title, url, width=1280, height=860, background_color="#08080b")
+
+    if updater and sys.platform == "win32" and getattr(sys, "frozen", False):  # the installed app, on the real desk
+        def update(setup: Path) -> bool:
+            if not run_installer(setup):
+                return False
+            logging.info("closing for the update")
+            win.destroy()
+            return True
+
+        updater.hook = update
+        updater.check_later()
 
     def smoke_test() -> None:
         time.sleep(smoke or 0)

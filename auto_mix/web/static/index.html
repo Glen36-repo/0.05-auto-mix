@@ -19,6 +19,7 @@
   <span class="grow"></span>
   <span id="badge" class="badge" hidden></span>
   <span id="link" role="status"></span>
+  <button id="updates" type="button" class="small">Updates</button>
   <button id="control" type="button"></button>
 </header>
 <div id="lost" role="alert" hidden></div>
@@ -59,6 +60,13 @@
   <form id="cal"><h3>Calibrate</h3>
     <p>Play music at about gig level. Hold a sound level meter next to the mic (dBA, slow), and type what it reads.</p>
     <div class="row"><input id="reading" type="number" min="60" max="115" step="0.5" aria-label="Sound level meter reading, dB" required><button class="go">Calibrate</button></div></form>
+  <div class="row"><button type="button" data-close>Close</button></div></dialog>
+<dialog id="updlg"><h2>Updates</h2>
+  <p>You have <b id="upver"></b>. <span id="uptext" role="status"></span></p>
+  <p id="upask" hidden>The app closes, updates and opens again. The desk keeps its mix. Windows will ask you to say Yes.</p>
+  <div class="row"><button type="button" id="upcheck">Check now</button><button type="button" id="upgo" class="go" hidden></button></div>
+  <form id="upkey"><label>GitHub key <input id="keytext" type="password" autocomplete="off" spellcheck="false" required></label>
+    <div class="row"><button>Save key</button></div></form>
   <div class="row"><button type="button" data-close>Close</button></div></dialog>
 <dialog id="name"><form method="dialog"><h2>Save as new preset</h2><p>Copies the targets, mutes, pans and learned mix.</p>
   <label>Name <input id="newname" maxlength="30" autocomplete="off"></label>

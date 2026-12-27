@@ -35,6 +35,7 @@ from .settings import PAS, TARGET_MAX, TARGET_MIN, Settings, SettingsError
 from .soundcheck import DOWN_DB, Echoes, Overall, Part, Soundcheck
 from .tune import parse_mic_file
 from .tuner import Tuner
+from .update import Updater
 
 log = logging.getLogger(__name__)
 
@@ -119,6 +120,7 @@ class AutoMix:
         self._down = threading.Event()
         self.tap: list[tuple[float, float, dict[int, float]]] | None = None  # while measuring: time, mic, PC music levels
         self.tuner = Tuner(self)
+        self.updater = Updater(folder, self.update_blocked)
 
     def start(self) -> None:
         threading.Thread(target=self._listen, name="listener", daemon=True).start()
@@ -299,6 +301,14 @@ class AutoMix:
             raise Refused(f"Still busy: {self.busy}.")
         if self.check and self.check.state == "running":
             raise Refused("The soundcheck is running. Lock it or press STOP first.")
+
+    def update_blocked(self) -> str:
+        """Why the app can't close for an update now."""
+        try:
+            self._idle()
+        except Refused as e:
+            return str(e)
+        return "Control is on. Set it to View only first." if self.control or self.noise["on"] else ""
 
     def _ready(self) -> None:
         if not self.link.live:
@@ -1267,4 +1277,5 @@ class AutoMix:
                 "ask": {"token": plan.token, "title": plan.title, "lines": plan.lines, "warnings": plan.warnings,
                         "moves_desk": bool(plan.writes), "go": plan.go or ("Do it" if plan.writes else "Save")} if plan else None,
                 "can_undo": self._undo[-1][0] if self._undo else None,
+                "update": self.updater.view(),
             }

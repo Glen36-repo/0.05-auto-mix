@@ -47,6 +47,9 @@ def actions(app: AutoMix) -> dict[str, Any]:
         "noise_playing": lambda b: setattr(app.tuner, "ack", max(app.tuner.ack, int(b["n"]))),
         "undo": lambda b: app.undo(),
         "stop": lambda b: app.stop(),
+        "update_check": lambda b: app.updater.check(),
+        "update_key": lambda b: app.updater.set_key(str(b["key"])),
+        "update": lambda b: app.updater.install(),
     }
 
 

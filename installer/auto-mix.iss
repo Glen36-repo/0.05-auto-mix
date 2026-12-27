@@ -46,7 +46,39 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""0.05 AUTO MIX"" dir=in action=allow protocol=UDP remoteip=localsubnet program=""{app}\0.05 AUTO MIX.exe"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "Letting the 24R's meters through the firewall..."; Tasks: firewall
 Filename: "{app}\auto-mix.exe"; Parameters: "claude-setup"; Flags: runhidden runasoriginaluser; StatusMsg: "Adding it to Claude..."; Tasks: claude
 Filename: "{app}\0.05 AUTO MIX.exe"; Description: "Open 0.05 AUTO MIX now"; Flags: postinstall nowait skipifsilent
+; after an update from inside the app
+Filename: "{app}\0.05 AUTO MIX.exe"; Flags: nowait runasoriginaluser; Check: Updating
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""0.05 AUTO MIX"""; Flags: runhidden; RunOnceId: "firewall"
 Filename: "{app}\auto-mix.exe"; Parameters: "claude-remove"; Flags: runhidden; RunOnceId: "claude"
+
+[Code]
+{ started by the app itself, see auto_mix/update.py }
+function Updating(): Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  { runs once Windows has had its Yes: tells the app it can close }
+  if Updating() then
+    CreateMutex('0.05AutoMixUpdate');
+  Result := True;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  I: Integer;
+begin
+  Result := '';
+  if not Updating() then
+    exit;
+  for I := 1 to 60 do begin
+    if not CheckForMutexes('0.05AutoMixClosing') then
+      exit;
+    Sleep(500);
+  end;
+  Result := '0.05 AUTO MIX is still open. Close it and try again.';
+end;

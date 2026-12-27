@@ -15,4 +15,7 @@ if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
 $setup = "dist\0.05-AUTO-MIX-Setup-$version.exe"
 Write-Host "Installer: $setup"
 
-if ($env:CI) { & (Join-Path $PSScriptRoot "try.ps1") -Setup $setup }
+if ($env:CI) {
+    & $iscc /Q "/DAppVersion=99.0.0" "/Odist\next" installer\auto-mix.iss; Check "Inno Setup (99.0.0)"
+    & (Join-Path $PSScriptRoot "try.ps1") -Setup $setup -Newer "dist\next\0.05-AUTO-MIX-Setup-99.0.0.exe"
+}
