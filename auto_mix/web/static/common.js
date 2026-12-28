@@ -1,7 +1,7 @@
 // Shared by every screen.
 export const $ = (q, el = document) => el.querySelector(q);
 export const LO = -20, HI = 5;
-export const page = crypto.randomUUID(); // this window, so only one of them plays the speaker check noise
+export const page = String(Math.random()).slice(2); // this window, so only one of them plays the speaker check noise
 export const pos = (v, lo = LO, hi = HI) => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)) + '%';
 export const num = (v) => { const t = Math.abs(v).toFixed(1); return (t === '0.0' ? '' : v > 0 ? '+' : '\u2212') + t; };
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };

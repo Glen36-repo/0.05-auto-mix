@@ -151,3 +151,19 @@ def test_lock_and_losing_auto_mix(app, desk, pg):
     app.tablets.start()
     pg.wait_for_selector(".strip .cap >> visible=true", timeout=15000)  # back by itself, no PIN
     pg.wait_for_selector("text=Auto Mix Live isn't connected", state="detached", timeout=15000)
+
+
+def test_auto_mixs_own_screen_from_another_machine(app, desk, pg):
+    """Some of what a browser can do is only there on localhost, so this one goes by the PC's own address."""
+    from auto_mix.web.tablet import COOKIE, addresses
+
+    if not addresses():
+        pytest.skip("no network here")
+    url = f"http://{addresses()[0]}:{app.tablets.port}"
+    app.tablets.do("pin")
+    key = app.tablets.pair(app.tablets.view()["pin"], "Second")
+    page = pg.context.new_page()
+    pg.context.add_cookies([{"name": COOKIE, "value": key, "url": url}])
+    page.goto(url)
+    page.wait_for_selector("#strips >> text=STEW")
+    page.close()

@@ -88,7 +88,7 @@ def main() -> None:
         adb("install", str(APK))
         adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
         adb("shell", "am", "start", "-W", "-n", "live.zerofive.tablet/.MainActivity")
-        time.sleep(15)                                       # it looks through the network by itself
+        time.sleep(25)                                       # it looks through the network by itself
         shot("1-found")
         tap(990, 201)                                        # Enter PIN
         call("/api/do/tablet", {"what": "pin"})

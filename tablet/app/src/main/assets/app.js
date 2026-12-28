@@ -117,7 +117,8 @@ const look = async () => {
 };
 // Auto Mix sends the whole state 5 times a second: if it goes quiet, the network has gone, whatever Android thinks.
 setInterval(() => { const p = PROG.auto; if (p.state === 'ok' && p.heard && Date.now() - p.heard > 4000) lost(p); }, 1000);
-setInterval(look, 30000);
+// Often to start with, as the Wi-Fi can still be waking up, then now and then.
+const lookOn = async (n) => { await look(); setTimeout(() => lookOn(n + 1), n < 8 ? 5000 : 30000); };
 
 // ---------------------------------------------------------------- the screen's own state
 let page = 'home', mix = 'main', view = 'Band', sel = null, sound = 'EQ', locked = load('locked', false), toast = '', toastAt = 0;
@@ -443,4 +444,4 @@ const meters = () => {
 window.back = () => { if (adding) adding = null; else if (sel) sel = null; else page = 'home'; draw(); };
 if (!Object.values(PROG).some((p) => p.key)) page = 'setup';
 draw(); meters();
-Object.values(PROG).forEach(connect); look();
+Object.values(PROG).forEach(connect); lookOn(0);
