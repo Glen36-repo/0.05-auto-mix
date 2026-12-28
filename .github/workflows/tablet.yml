@@ -13,6 +13,13 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [swangle_indirect, swiftshader_indirect, guest]
+        skin: [1280x800, 1920x1200]
+        exclude:
+          - { gpu: guest, skin: 1920x1200 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -27,7 +34,7 @@ jobs:
         run: gradle --no-daemon lintRelease assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: tablet-apk
+          name: tablet-apk-${{ matrix.gpu }}-${{ matrix.skin }}
           path: tablet/app/build/outputs/apk/release/app-release.apk
       - name: Let the emulator use this machine's virtualisation
         run: |
@@ -48,12 +55,12 @@ jobs:
           cores: 4
           ram-size: 4096M
           force-avd-creation: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1920x1200
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none -skin ${{ matrix.skin }}
           disable-animations: true
           script: python tablet/try_android.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tablet-shots
+          name: tablet-shots-${{ matrix.gpu }}-${{ matrix.skin }}
           path: tablet/shots
           if-no-files-found: ignore
