@@ -192,3 +192,8 @@ dialog .live{font-size:20px;font-weight:700;color:#fff;font-variant-numeric:tabu
 .lback{min-height:30px;padding:0 8px;font-size:12px;font-weight:600;background:none;border-color:#5a4c18;color:#ffd58a}.lnow{font-size:16px;color:#c9c9d4;font-variant-numeric:tabular-nums}.lforget{align-self:flex-start}
 .mons{display:flex;flex-wrap:wrap;gap:10px}.mon{flex:1 1 170px;background:var(--panel);border:1px solid var(--edge);border-left:4px solid #44444f;border-radius:8px;padding:10px 14px;display:flex;flex-direction:column;gap:4px}
 .mon b{font-size:15px}.mon span{color:#c9c9d4}.mon.m-moving{border-left-color:var(--accent)}.mon.m-set{border-left-color:#37d67a}.mon .odd{color:#ffd58a}
+#plugbad{background:#4a3208;color:#ffd58a;font-weight:700;padding:12px 16px;font-size:16px}#plugbad.bad{background:#7a1a14;color:#fff}
+#plugs.armed{border-color:#37d67a}
+#pluglist li.plug{display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #33333d;line-height:1.4}
+#pluglist li.plug .grow{flex:1}#pluglist li.plug span{color:#c9c9d4;font-size:13px}
+#pluglist button{flex:0 0 auto;min-width:84px}#pluglist button[aria-pressed=true]{background:var(--accent);color:#08080b}

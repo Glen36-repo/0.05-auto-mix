@@ -39,7 +39,7 @@ TRIES = 5
 COOKIE = "auto_mix_tablet"
 TABLET = ("fader", "fx_send", "mute", "pan", "knob", "switch", "talk", "break")
 SCREEN = ("control", "pa", "preset", "mute", "target", "learn", "touch_up", "forget_monitor", "save_as", "confirm", "cancel",
-          "soundcheck", "check", "analyse", "fixes", "level", "undo", "stop")
+          "soundcheck", "check", "analyse", "fixes", "level", "undo", "stop", "plugins")
 
 
 def _hash(key: str) -> str:

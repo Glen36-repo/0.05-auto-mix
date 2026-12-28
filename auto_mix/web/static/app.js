@@ -131,6 +131,7 @@ function draw(d) {
   drawMic(d);
   drawUpdate(d.update);
   drawTablet(d.tablet);
+  drawPlugs(d.plugins);
   const A = $('#ask');
   if (d.ask && asked !== d.ask.token) {
     asked = d.ask.token; put($('h2', A), d.ask.title);
@@ -208,6 +209,38 @@ $('#tablet').onclick = () => { $('#tabdlg').showModal(); if (S) drawTablet(S.tab
 $('#tabon').onclick = () => act('tablet', { what: S.tablet.on ? 'off' : 'on' });
 $('#tabadd').onclick = () => act('tablet', { what: 'pin' });
 $('#tabgo').onclick = async () => { await act('tablet', { what: 'try' }); if (!error) $('#tabdlg').close(); };
+
+// The Plugin Host's racks: which channels are on their plugins, and what the safety net did. The tablet's copy gets none.
+let plugKey = '';
+function drawPlugs(p) {
+  const B = $('#plugs'), bad = $('#plugbad');
+  B.hidden = !p || (!p.found && !p.racks.length);
+  if (!p) { bad.hidden = true; return; }
+  const fell = p.racks.filter((r) => r.fell);
+  const alarm = p.alarm || fell.map((r) => `${r.name} went back to dry at ${clock(r.fell.at)}: ${r.fell.why}.`).join(' ');
+  bad.hidden = !alarm; put(bad, alarm); bad.className = p.alarm && p.down ? 'bad' : '';
+  put(B, p.on.length ? `Plugins: ${p.on.length} on` : 'Plugins'); B.classList.toggle('warned', !!alarm); B.classList.toggle('armed', p.armed);
+  if (!$('#plugdlg').open) return;
+  put($('#plughost'), !p.found ? 'The Plugin Host isn\u2019t open on this PC.' : p.down ? `Not ready: ${p.down}.`
+    : `Plugin Host ${p.version} is running with its sound on.` + (p.armed ? ' The safety net is watching.' : ''));
+  put($('#plugwarn'), error || p.alarm); $('#plugwarn').hidden = !$('#plugwarn').textContent;
+  const key = JSON.stringify(p.racks);
+  if (plugKey === key) return;
+  plugKey = key;
+  $('#pluglist').replaceChildren(...(p.racks.length ? p.racks : [null]).map((r) => {
+    if (!r) return el('li', '', 'No racks yet. Add them in the Plugin Host.');
+    const li = el('li', 'plug'), on = r.where === 'plugins';
+    const say = r.problem || (r.fell ? `Went back to dry at ${clock(r.fell.at)}: ${r.fell.why}.`
+      : { plugins: 'On its plugins', dry: 'Dry', both: 'Both are in Main. Pick one.', none: 'Neither is in Main. Pick one.' }[r.where] ?? '')
+      + (r.faults.length ? ` Switched off in the rack: ${r.faults.join(', ')}.` : '');
+    const text = el('div', 'grow'); text.append(el('b', '', r.name), el('br'), el('span', '', `Channel ${r.from.join(' + ') || '?'}, back on ${r.back.join(' + ') || '?'}. ${say}`));
+    const a = btn('Plugins', () => act('plugins', { rack: r.id, on: true }), 'small'), b = btn('Dry', () => act('plugins', { rack: r.id, on: false }), 'small');
+    a.setAttribute('aria-pressed', on); b.setAttribute('aria-pressed', r.where === 'dry'); a.disabled = b.disabled = !!r.problem;
+    li.append(text, a, b);
+    return li;
+  }));
+}
+$('#plugs').onclick = () => { plugKey = ''; $('#plugdlg').showModal(); if (S) drawPlugs(S.plugins); };
 
 $('#yes').onclick = () => act('confirm', { token: asked });
 $('#no').onclick = () => act('cancel');

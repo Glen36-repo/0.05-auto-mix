@@ -25,8 +25,9 @@
   <button id="control" type="button"></button>
 </header>
 <div id="lost" role="alert" hidden></div>
+<div id="plugbad" role="alert" hidden></div>
 <div class="presets"><span>Preset</span><div id="presets" role="group" aria-label="Presets"></div>
-  <button id="saveas" type="button" class="dashed">Save as new</button><span class="grow"></span><span id="note"></span></div>
+  <button id="saveas" type="button" class="dashed">Save as new</button><span class="grow"></span><span id="note"></span><button id="plugs" type="button" class="small" hidden>Plugins</button></div>
 <main id="mix">
   <section id="strips" aria-label="Target faders, 0 is the whole band without vocals"></section>
   <section class="foh" aria-label="Front of house">
@@ -78,6 +79,12 @@
   <div id="tabtry"><h3>Try the new controls</h3>
     <p>Never tried on the real desk, so they're off: <span id="tableft"></span>. With the amps off and nobody playing, this tries each one and puts it back.</p>
     <div class="row"><button type="button" id="tabgo">Try them on the desk</button></div></div>
+  <div class="row"><button type="button" data-close>Close</button></div></dialog>
+<dialog id="plugdlg"><h2>Plugins</h2>
+  <p>Each rack in the Plugin Host takes a channel off the desk and sends it back on a spare one. Plugins puts that one in Main and takes the channel's own strip out. Dry puts it back.</p>
+  <p id="plughost" role="status"></p><p id="plugwarn" class="warn" hidden></p>
+  <ul id="pluglist"></ul>
+  <p>If the Plugin Host stops while Control is on, its channels go back to dry by themselves and stay there.</p>
   <div class="row"><button type="button" data-close>Close</button></div></dialog>
 <dialog id="name"><form method="dialog"><h2>Save as new preset</h2><p>Copies the targets, mutes, pans, learned mix and monitors.</p>
   <label>Name <input id="newname" maxlength="30" autocomplete="off"></label>

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+- **Plugins from here, with a safety net** (Glen, 28/12/2026). The Plugins button at the top lists the racks in the Plugin Host on this PC. Plugins puts a rack's return channel in Main and takes the channel's own strip out. Dry puts it back. Dry is the normal state, and any channel can have a rack, not only vocals.
+- While a rack is on, its return copies the channel's fader, mute and pan. So the soundcheck, presets, the tablet and a hand on the desk all keep using the channel's own strip.
+- **If the Plugin Host stops, its channels go back to dry by themselves**, in about a second and a half: when it stops answering, its sound goes off, its sound card stops, or the desk can hear a channel and the Plugin Host can't. They stay dry until you press Plugins again. This only works with Control on. With Control off it warns in red instead.
+- It doesn't do a channel that also plays through the sub or bass cab yet (BASS, DRUMS on 0.05 FOH), and says so.
+- The effects are still fed from the channel's own strip. Keep the return's effect sends and monitor sends off on the desk.
+- If the whole PC dies nothing here can help: keep a scene in the desk with everything dry and recall it from UC Surface.
+- **Not tried on the real desk yet.** Try it with the amps off first: the steps are in docs/DESK.md.
+
 ## 0.8.0 (28/12/2026)
 - **The tablet's own app** is in `tablet/`: Home, Mixer, Plugins, and each program's own screen. It finds the programs by itself, whichever PC they're on, and greys out any that aren't running. Get it from this page's releases, tablet-v0.1.0.
 - **The band's tablet can work the desk through the app** (Glen, 28/12/2026). Press Tablet at the top, turn it on, then Add a tablet and type the PIN on it. It's off until you do that, and only answers on your own network.

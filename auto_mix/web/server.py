@@ -55,6 +55,7 @@ def actions(app: AutoMix) -> dict[str, Any]:
         "update_check": lambda b: app.updater.check(),
         "update": lambda b: app.updater.install(),
         "tablet": lambda b: app.tablets.do(str(b["what"]), str(b.get("tablet", ""))),
+        "plugins": lambda b: app.plugs.switch(str(b["rack"]), bool(b["on"])),
     }
 
 

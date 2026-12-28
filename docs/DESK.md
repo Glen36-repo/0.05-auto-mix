@@ -63,6 +63,16 @@ PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes 
 Read off the desk's settings 22/12, never written: `line/chN/eq/` `eqallon`, `eqbandon1-4`, `eqgain1-4`, `eqfreq1-4`, `eqq1-4`, `eqtype1-4`; `line/chN/comp/` `on`, `threshold`, `ratio`, `attack`, `release`, `gain`. The scales are in `desk/strip.py`. From other people's notes, not looked for on ours: `line/chN/FXA` to `FXH`, how much goes to each effect. The EQ and compressor scales are only right for the desk's standard ones.
 
 ## Still to test
+- **Plugins and the safety net** (app 0.9.0), amps off. On the desk first: each return channel (26 on) has its input on USB, is out of Main, out of every monitor, and has its effect sends off. Each rack's own channel has Digital Send on Pre.
+  1. Open the Plugin Host, sound on. Open this app, Control on, press Plugins. Each rack should show its channel and return.
+  2. Press Dry on each, then Plugins on one. On the desk: the channel is out of Main, the return is in, and the return's fader, mute and pan match the channel's.
+  3. Move the channel's fader, mute it, pan it. The return should follow each within a moment.
+  4. Close the Plugin Host. Within two seconds the channel is back in Main and the return is out, and the app says why.
+  5. Open it again, sound on. It should stay dry until Plugins is pressed.
+  6. Plugins again, then turn the Plugin Host's sound off. Dry again.
+  7. Plugins again, then pull the USB cable from the desk while talking into the mic. Dry again.
+  8. Undo after a switch puts it back. With Control off, closing the Plugin Host only shows the red warning.
+  9. Does the desk's own meter for a return channel (25 to 32) read anything sensible? On 23/12 it didn't.
 - **The tablet's controls**, amps off: Tablet, "Try them on the desk". It covers monitor sends, levels and mutes, effects, pan, mute on MAIN, EQ and compression, and says what didn't work.
 - **Pans** (app 0.5.0): writing `line/chN/pan`, and whether it turns the pans in the stereo monitor mixes (Glen IEM, J Mon). Amps off.
 - **Monitor sends** (app 0.7.0), amps off: Learn, pull a few sends down, soundcheck, check they come back, Undo. Is a stereo monitor (Glen IEM, J Mon) one mix or two on the desk, and does `aux/chM/link` say so?

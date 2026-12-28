@@ -31,6 +31,7 @@ from .desk.link import DeskLink
 from .desk.scale import OFF_DB, fader_db, fader_raw, meter_db
 from .levels import Levels, power, to_db
 from .match import SIDE_DB
+from .plugs import Plugs
 from .settings import PAS, TARGET_MAX, TARGET_MIN, Settings, SettingsError
 from .soundcheck import DOWN_DB, Echoes, Monitor, Overall, Part, Send, Soundcheck
 from .tune import parse_mic_file
@@ -127,15 +128,18 @@ class AutoMix:
         self.updater = Updater(folder, self.update_blocked)
         self.tablets = Tablets(self, folder)
         self.hands = self.tablets.hands
+        self.plugs = Plugs(self, folder)
 
     def start(self) -> None:
         threading.Thread(target=self._listen, name="listener", daemon=True).start()
         self.link.start()
         self.tablets.start()
+        self.plugs.start()
 
     def stop_app(self) -> None:
         self._down.set()
         self._cancel.set()
+        self.plugs.stop()
         self.tablets.close()
         self.link.stop()
 
@@ -158,7 +162,8 @@ class AutoMix:
         ok |= {f"line/ch{c}/aux{m['mix']}" for p in s.parts if p.get("sub_only") for c in p["channels"] for m in s.low_mixes}
         ok |= {f"line/ch{c}/lr" for c in self._noise_channels()}  # speaker check
         ok |= {k for p in s.parts if (k := self._pan_key(p))}  # only when a preset is put on the desk, or undone
-        return key in ok or key in self._mon_keys or self.tuner.may_write(key) or self.hands.may_write(key)
+        return (key in ok or key in self._mon_keys or self.tuner.may_write(key) or self.hands.may_write(key)
+                or self.plugs.allowed(key))
 
     def _noise_channels(self) -> list[int]:
         return next((x.get("channels", []) for x in self.settings.extras if x["id"] == self.settings.d["noise_from"]), [])
@@ -1466,5 +1471,5 @@ class AutoMix:
                 "ask": {"token": plan.token, "title": plan.title, "lines": plan.lines, "warnings": plan.warnings,
                         "moves_desk": bool(plan.writes), "go": plan.go or ("Do it" if plan.writes else "Save")} if plan else None,
                 "can_undo": self._undo[-1][0] if self._undo else None,
-                "update": self.updater.view(), "tablet": self.tablets.view(),
+                "update": self.updater.view(), "tablet": self.tablets.view(), "plugins": self.plugs.view(),
             }
