@@ -102,6 +102,7 @@ class MainActivity : Activity() {
         }
         theirs = web().apply {
             settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
             visibility = View.GONE
             webViewClient = Theirs()
         }
@@ -133,7 +134,7 @@ class MainActivity : Activity() {
     private inner class Theirs : WebViewClient() {
         /** As wide as ours, however big the tablet's own setting makes things, so what's drawn for a laptop fits. */
         override fun onPageFinished(view: WebView, url: String) =
-            view.evaluateJavascript("{ const m = document.querySelector('meta[name=viewport]'); if (m) m.content = 'width=1280' }", null)
+            view.evaluateJavascript("{ const m = document.querySelector('meta[name=viewport]'); const s = screen.width / 1280; if (m) m.content = `width=1280,initial-scale=${'$'}{s},minimum-scale=${'$'}{s},maximum-scale=${'$'}{s}` }", null)
 
         override fun shouldOverrideUrlLoading(view: WebView, q: WebResourceRequest) = q.url.authority != theirHost
         override fun onRenderProcessGone(view: WebView, why: RenderProcessGoneDetail): Boolean { recreate(); return true }
