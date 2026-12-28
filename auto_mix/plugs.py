@@ -275,6 +275,35 @@ class Plugs:
             app._undo.append((what, {k: v for k, v in before.items() if abs(app.link.get(k) - v) > 1e-4}, None))
             app.say(what)
 
+    def undo(self, old: dict[str, float]) -> bool:
+        """Puts a switch back in one go, in the same order as a press. False if `old` isn't one of ours."""
+        from .core import Refused
+        link = self.app.link
+        if not any(k.endswith("/lr") for k in old) or not all(self.allowed(k) for k in old):
+            return False
+        with self._lock:
+            lrs = {k: v for k, v in old.items() if k.endswith("/lr")}
+            rest = {k: v for k, v in old.items() if k not in lrs}
+            backs = {f"line/ch{c}/lr" for r in self.racks for c in r["back"]}
+            to_plugins = any(v > 0.5 for k, v in lrs.items() if k in backs)
+            if to_plugins and (why := self.down()):
+                raise Refused(f"Not yet: {why}.")
+            up = {k: v for k, v in lrs.items() if v > 0.5}
+            off = {k: v for k, v in lrs.items() if v <= 0.5}
+            # to dry: the channel's own strip comes back first. To plugins: as a press does it.
+            steps = [rest, off, up] if to_plugins else [up, off, rest]
+            try:
+                for step in steps:
+                    self._write({k: v for k, v in step.items() if abs(link.get(k) - v) > 1e-4})
+            except (WriteRefused, OSError) as e:
+                log.warning("undoing a switch: %s", e)
+                raise Refused("The desk didn't take all of it. Check that channel on the desk.") from e
+            for r in self.racks:
+                if any(f"line/ch{c}/lr" in lrs for c in r["ch"] + r["back"]):
+                    self.fell.pop(r["id"], None)
+                    self._quiet.pop(r["id"], None)
+        return True
+
     def tick(self, now: float) -> None:
         """Ten times a second: returns follow their channels, and a rack that has lost its plugins goes back to dry."""
         app = self.app

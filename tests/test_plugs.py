@@ -172,9 +172,29 @@ def test_with_control_off_it_warns_and_waits(app, desk, host):
 
 def test_undo_puts_a_switch_back(app, desk, host):
     on(app, desk)
+    desk.writes.clear()
+    t = time.monotonic()
     app.undo()
     wait(lambda: not app.busy and lr(desk, 1) == 1.0 and lr(desk, 26) == 0.0, what="undone")
+    assert time.monotonic() - t < 1.0  # no fade: on the real desk a fade left the channel out of Main for 4.5 s
     assert rack(app)["where"] == "dry"
+    keys = [k for k, _ in desk.writes]
+    assert keys.index("line/ch1/lr") < keys.index("line/ch26/lr")  # its own strip is back before the return goes
+
+
+def test_undoing_dry_goes_back_to_plugins_only_if_they_are_there(app, desk, host):
+    on(app, desk)
+    app.plugs.switch("s1", False)
+    wait(lambda: lr(desk, 1) == 1.0 and lr(desk, 26) == 0.0, what="dry")
+    host.sound = False
+    wait(lambda: app.plugs.down() != "", what="the sound going off")
+    with pytest.raises(Refused, match="Not yet"):
+        app.undo()
+    assert lr(desk, 1) == 1.0 and lr(desk, 26) == 0.0
+    host.sound = True
+    wait(lambda: app.plugs.down() == "", what="the sound coming back")
+    app.undo()
+    wait(lambda: lr(desk, 1) == 0.0 and lr(desk, 26) == 1.0, what="back on its plugins")
 
 
 def test_what_it_wont_switch(app, desk, host):

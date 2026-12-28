@@ -738,8 +738,13 @@ class AutoMix:
             if not self.link.live:
                 raise Refused("The desk isn't connected.")
             self._idle()
-            what, old, settings = self._undo.pop()
+            what, old, settings = self._undo[-1]
             plan = Plan("", done=f"Undone: {what.split('. ')[0].rstrip('.')}.")
+            if self.plugs.undo(old):  # a rack's switch goes back at once: a fade would leave the channel out of Main
+                self._undo.pop()
+                self.say(plan.done)
+                return
+            self._undo.pop()
 
             def back() -> None:
                 if settings is None:

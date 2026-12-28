@@ -7,7 +7,8 @@
 - It doesn't do a channel that also plays through the sub or bass cab yet (BASS, DRUMS on 0.05 FOH), and says so.
 - The effects are still fed from the channel's own strip. Keep the return's effect sends and monitor sends off on the desk.
 - If the whole PC dies nothing here can help: keep a scene in the desk with everything dry and recall it from UC Surface.
-- **Not tried on the real desk yet.** Try it with the amps off first: the steps are in docs/DESK.md.
+- **Tried on the real 24R on 28/12/2026, no speakers plugged in:** Plugins, Dry, the return following its channel, and going back to dry when the Plugin Host was closed all worked. Not tried yet: with a band playing, the Plugin Host's sound switched off, and a rack that goes silent.
+- Undo of Plugins or Dry is now at once, like the press. On the desk it faded, and the channel was out of Main for four and a half seconds.
 
 ## 0.8.0 (28/12/2026)
 - **The tablet's own app** is in `tablet/`: Home, Mixer, Plugins, and each program's own screen. It finds the programs by itself, whichever PC they're on, and greys out any that aren't running. Get it from this page's releases, tablet-v0.1.0.
