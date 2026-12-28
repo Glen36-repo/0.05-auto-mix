@@ -125,6 +125,7 @@ def main() -> None:
     app = start_auto()
     try:
         call("/api/do/tablet", {"what": "on"})
+        adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")  # Android's own home screen can be too slow here
         adb("install", str(APK))
         adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
         adb("shell", "am", "start", "-W", "-n", "live.zerofive.tablet/.MainActivity")
