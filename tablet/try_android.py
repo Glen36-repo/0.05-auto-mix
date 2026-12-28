@@ -183,6 +183,7 @@ def main() -> None:
         # a router with no internet, like the band's at a gig: Android's own check of the internet can't get through
         for which in ("http_url", "https_url", "fallback_url", "other_fallback_urls"):
             adb("shell", "settings", "put", "global", "captive_portal_" + which, "http://10.0.2.2:9/")
+        adb("shell", "svc", "data", "disable")               # or it would get here over that instead
         adb("shell", "svc", "wifi", "disable")
         time.sleep(8)
         shot("9-no-wifi")
