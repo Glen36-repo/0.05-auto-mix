@@ -24,7 +24,22 @@ jobs:
           gradle-version: "8.14.3"
       - name: Build
         working-directory: tablet
-        run: gradle --no-daemon lintRelease assembleRelease
+        env:  # Glen's own key, so an update goes in over the top. Without it each build gets a throwaway one
+          TABLET_KEY: ${{ secrets.TABLET_KEY }}
+          TABLET_KEY_PASSWORD: ${{ secrets.TABLET_KEY_PASSWORD }}
+        run: |
+          cd "$RUNNER_TEMP"
+          if [ -n "$TABLET_KEY" ]; then
+            echo "$TABLET_KEY" | base64 -d > tablet.p12
+          else
+            export TABLET_KEY_PASSWORD=$(openssl rand -hex 16)
+            openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 14600 -subj "/CN=0.05 Tablet" -keyout k.pem -out c.pem
+            openssl pkcs12 -export -name tablet -inkey k.pem -in c.pem -passout "pass:$TABLET_KEY_PASSWORD" -out tablet.p12
+          fi
+          cd -
+          export TABLET_KEY_FILE="$RUNNER_TEMP/tablet.p12"
+          gradle --no-daemon lintRelease assembleRelease
+          rm -f "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP"/*.pem
       - uses: actions/upload-artifact@v4
         with:
           name: tablet-apk
