@@ -22,8 +22,8 @@ const PROG = {
   host: { name: 'Plugin Host', port: 8830, where: 'Plugin Host, Setup, Add a tablet' },
   dmx: { name: 'DMX Suite', port: 8505, where: 'DMX Suite, Setup, phone access' } };
 // for each: at (address), key (or the PIN, for DMX Suite), state ('off' not found, 'add' needs a PIN, 'ok'), now (what it last said)
-for (const [id, p] of Object.entries(PROG)) Object.assign(p, { id, state: 'off', now: null, meters: null, misses: 0 }, load('prog-' + id, { at: '', key: '' }));
-const remember = (p) => keep('prog-' + p.id, { at: p.at, key: p.key });
+for (const [id, p] of Object.entries(PROG)) Object.assign(p, { id, state: 'off', now: null, meters: null, misses: 0, keys: {} }, load('prog-' + id, { at: '', key: '' }));
+const remember = (p) => keep('prog-' + p.id, { at: p.at, key: p.key, keys: p.keys });  // keys: one for each PC it's been added on
 const up = (id) => PROG[id].state === 'ok' && !!PROG[id].now;
 
 const call = async (p, path, body) => {
@@ -51,7 +51,8 @@ const lost = (p, badKey = false) => {
   p.close?.forEach((f) => f()); p.close = null; clearTimeout(p.timer); p.now = p.meters = null;
   if (badKey && p.id !== 'dmx') p.key = '';
   p.state = badKey ? 'add' : 'off'; remember(p); draw();
-  if (!badKey) p.timer = setTimeout(() => connect(p), 2000);
+  // Not while its PIN is being typed. One that needs a PIN is looked at again too: it may have gone, or moved to another PC.
+  p.timer = setTimeout(function again() { if (adding === p.id) p.timer = setTimeout(again, 1000); else connect(p); }, badKey ? 5000 : 2000);
 };
 // DMX Suite lets phones in with its own PIN, and gives a cookie and a token for each sign-in.
 const signIn = async (p) => {
@@ -65,7 +66,8 @@ const signIn = async (p) => {
 };
 const connect = async (p) => {
   clearTimeout(p.timer);
-  if (!p.at || p.trying) return;
+  if (!p.at) return;
+  if (p.trying) { p.timer = setTimeout(() => connect(p), 300); return; }
   p.trying = true;
   try {
     if (p.id === 'dmx') {
@@ -74,10 +76,13 @@ const connect = async (p) => {
       const s = r.status === 200 && p.token ? 'ok' : await signIn(p);
       if (s !== 'ok') return lost(p, s === 'add');
     } else {
-      const r = await call(p, '/tablet/hello');
+      let r = await call(p, '/tablet/hello');
+      const spare = p.keys[r.data?.pc];
+      if (r.data && !r.data.known && spare && spare !== p.key) { p.key = spare; r = await call(p, '/tablet/hello'); }
       if (r.status !== 200 || r.data?.app !== { auto: 'auto-mix', host: 'plugin-host' }[p.id]) return lost(p);
       p.pc = r.data.pc; p.version = r.data.version;
-      if (!r.data.known) return lost(p, true);
+      if (!r.data.known) { delete p.keys[p.pc]; return lost(p, true); }
+      p.keys[p.pc] = p.key;
     }
   } finally { p.trying = false; }
   found(p, 'ok');
@@ -105,20 +110,28 @@ const soon = (id) => PROG[id].wake?.();
 // Look through the home network for whichever aren't here. An address that worked before is always tried first.
 let looking = false;
 const look = async () => {
-  const gone = Object.values(PROG).filter((p) => p.state === 'off' && !p.typed);
+  const gone = Object.values(PROG).filter((p) => p.state !== 'ok' && !p.typed && p.id !== adding);
   if (looking || !gone.length) return;
   looking = true;
   const seen = await net.scan(gone.map((p) => p.port));
   looking = false;
   for (const p of gone) {
     const here = seen.filter((a) => a.endsWith(':' + p.port));
-    if (p.state === 'off' && here.length && !here.includes(p.at)) { p.at = here[0]; connect(p); }
+    let ours = '';                                       // on two PCs at once: the one this tablet has been added on
+    if (p.id !== 'dmx') for (const a of here) {
+      const r = await net.fetch({ url: `http://${a}/tablet/hello`, method: 'GET', headers: {} });
+      try { if (p.keys[JSON.parse(r.text).pc]) { ours = a; break; } } catch { /* something else on that port */ }
+    }
+    const to = ours || (p.state === 'off' && !here.includes(p.at) ? here[0] : '');
+    if (p.state !== 'ok' && p.id !== adding && to && to !== p.at) { p.at = to; connect(p); }
   }
 };
 // Auto Mix sends the whole state 5 times a second: if it goes quiet, the network has gone, whatever Android thinks.
 setInterval(() => { const p = PROG.auto; if (p.state === 'ok' && p.heard && Date.now() - p.heard > 4000) lost(p); }, 1000);
 // Often to start with, as the Wi-Fi can still be waking up, then now and then.
-const lookOn = async (n) => { await look(); setTimeout(() => lookOn(n + 1), n < 8 ? 5000 : 30000); };
+const lookOn = async (n) => { await look(); setTimeout(() => lookOn(n + 1), n < 8 ? 5000 : 60000); };
+// The tablet was asleep, or another app was up: don't wait for the next look.
+window.woke = () => { for (const p of Object.values(PROG)) { if (p.id === 'auto' && p.state === 'ok' && Date.now() - p.heard > 1500) lost(p); if (p.state !== 'ok' && p.id !== adding) connect(p); } look(); };
 
 // ---------------------------------------------------------------- the screen's own state
 let page = 'home', mix = 'main', view = 'Band', sel = null, sound = 'EQ', locked = load('locked', false), toast = '', toastAt = 0;
@@ -360,7 +373,7 @@ const haze = async (p) => {
   return PROG.dmx.now?.haze.mode === 'off' ? dmx('haze', { action: 'manual' }) : true;
 };
 const DO = {
-  page: (d) => { page = d.to; sel = null; choosing = false; adding = null; }, hush: () => { toast = ''; }, lock: () => { locked = !locked; keep('locked', locked); },
+  page: (d) => { page = d.to; sel = null; choosing = false; adding = null; toast = ''; if (page === 'setup') look(); }, hush: () => { toast = ''; }, lock: () => { locked = !locked; keep('locked', locked); },
   mix: (d) => { mix = d.id; }, view: (d) => { view = d.v; sel = null; }, open: (d) => { sel = d.id === sel ? null : d.id || null; if (sel) { if (page !== 'mixer') mix = 'main'; page = 'mixer'; } }, sound: (d) => { sound = d.v; },
   mute: (d) => auto('mute', { mix: d.mix, ...(d.id ? { id: d.id } : {}), on: !!d.on }), group: (d) => auto(d.what, { on: !desk()?.[d.what] }),
   switch: (d) => auto('switch', { id: d.id, which: d.which, on: !!d.on }), undo: (d) => { held.clear(); return d.who === 'auto' ? auto('undo') : host('undo'); }, stop: () => auto('stop'), control: () => auto('control', { on: true }),
@@ -375,7 +388,7 @@ const DO = {
     chosen[plug.name] = now.includes(n) ? now.filter((x) => x !== n) : [...now, n].sort((a, b) => a - b); keep('chosen', chosen);
   },
   add: (d) => { page = 'setup'; adding = d.id; typing = 'pin'; typed = ''; PROG[d.id].oops = ''; }, address: (d) => { page = 'setup'; adding = d.id; typing = 'at'; typed = PROG[d.id].at.split(':')[0]; PROG[d.id].oops = ''; }, cancel: () => { adding = null; },
-  key: (d) => { typed = d.k === '\u232b' ? typed.slice(0, -1) : (typed + d.k).slice(0, 15); }, enter: () => enter(), forget: (d) => { const p = PROG[d.id]; p.key = p.cookie = p.token = ''; lost(p, true); },
+  key: (d) => { typed = d.k === '\u232b' ? typed.slice(0, -1) : (typed + d.k).slice(0, 15); }, enter: () => enter(), forget: (d) => { const p = PROG[d.id]; p.key = p.cookie = p.token = ''; delete p.keys[p.pc]; lost(p, true); },
   uc: () => { if (!net.ucSurface()) say('UC Surface isn\u2019t on this tablet.'); },
 };
 const enter = async () => {
@@ -391,6 +404,7 @@ const enter = async () => {
     typed = '';
     if (r.status !== 200 || !r.data?.key) { p.oops = why(p, r); draw(); return; }
     p.key = r.data.key;
+    if (p.pc) p.keys[p.pc] = p.key;
   }
   p.oops = ''; adding = null; remember(p); draw(); connect(p);
 };

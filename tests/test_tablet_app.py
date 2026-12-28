@@ -167,3 +167,18 @@ def test_auto_mixs_own_screen_from_another_machine(app, desk, pg):
     page.goto(url)
     page.wait_for_selector("#strips >> text=STEW")
     page.close()
+
+
+def test_another_pc_and_back_without_a_new_pin(app, desk, pg, monkeypatch):
+    from auto_mix.web import tablet
+
+    pg.click(".logo")
+    mine = app.tablets.d["tablets"]
+    monkeypatch.setattr(tablet.socket, "gethostname", lambda: "OTHER-PC")   # the same program on another PC, that hasn't met it
+    app.tablets.close()
+    app.tablets.d["tablets"] = []
+    app.tablets.start()
+    pg.wait_for_selector("[data-do=add][data-id=auto]", timeout=20000)
+    monkeypatch.undo()
+    app.tablets.d["tablets"] = mine
+    pg.wait_for_selector("text=/Connected to/", timeout=20000)

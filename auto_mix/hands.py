@@ -30,6 +30,7 @@ LOW_DB = -60.0  # below this a fader counts as off
 SAME_MOVE_S = 2.5  # moves of one thing this close together are one Undo
 TRUST_S = 1.5  # the desk repeats faders back late: for this long, what was just sent is what it's at
 ECHO_S = 5.0
+GROUP_S = 12 * 3600.0  # after that TALK or BREAK is from another night
 FX = "ABCDEFGH"
 
 
@@ -42,7 +43,9 @@ class Hands:
         self._echoes: deque[tuple[float, str, float]] = deque(maxlen=400)
         self._apart: dict[str, dict[str, float]] = {}  # how far a fader's others sit from it, from before it was pulled off
         self._last: tuple[str, float, Any] = ("", 0.0, None)
-        self._group: dict[str, dict[str, float]] = {}  # what TALK and BREAK turned off
+        # What TALK and BREAK turned off. Kept in the file, so it can all go back on after this app restarts mid-gig
+        self._group: dict[str, dict[str, float]] = {n: dict(g["back"]) for n, g in load["group"].items()
+                                                    if time.time() - g["at"] < GROUP_S}
         self.trying = ""
 
     # ------------------------------------------------------------------ what may be written
@@ -331,7 +334,7 @@ class Hands:
             back = self._group.get(name)
             if back:
                 self._put(name.upper(), back)
-            self._group.pop(name, None)
+            self._keep_group(name, None)
             return
         if self.is_on(name):
             return
@@ -352,7 +355,15 @@ class Hands:
                 if x["kind"] == "music" and self.app.desk_muted(x):
                     want |= self._mutes(x, False)
         self._put(name.upper(), want)
-        self._group[name] = back
+        self._keep_group(name, back)
+
+    def _keep_group(self, name: str, back: dict[str, float] | None) -> None:
+        self._group.pop(name, None)
+        self.d["group"].pop(name, None)
+        if back:
+            self._group[name] = back
+            self.d["group"][name] = {"at": time.time(), "back": back}
+        self._save()
 
     # ------------------------------------------------------------------ what the tablet shows
 

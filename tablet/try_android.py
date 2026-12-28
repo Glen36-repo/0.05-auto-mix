@@ -1,11 +1,14 @@
-"""GitHub's pretend tablet: install the app, let it find Auto Mix Live on this machine, add it with a PIN, and move the pretend desk's
-faders with a finger. Run by .github/workflows/tablet.yml with an emulator already up. Pictures go in tablet/shots."""
+"""GitHub's pretend tablet: install the app, let it find Auto Mix Live and DMX Suite on this machine, add them with their PINs, and
+work the pretend desk and lights with a finger. Then the things that go wrong at a gig: a program restarting, the tablet sleeping,
+the Wi-Fi dropping and coming back with no internet. Run by .github/workflows/tablet.yml with an emulator already up.
+Pictures go in tablet/shots."""
 
 from __future__ import annotations
 
 import base64
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,7 +18,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-AUTO = "http://127.0.0.1:8765"
+AUTO, DMX = "http://127.0.0.1:8765", "http://127.0.0.1:8505"
+DMX_PIN = "246810"
 SHOTS = Path(__file__).parent / "shots"
 APK = Path(__file__).parent / "app/build/outputs/apk/release/app-release.apk"
 
@@ -24,8 +28,9 @@ def adb(*a: str) -> bytes:
     return subprocess.run(["adb", *a], check=True, capture_output=True, timeout=120).stdout
 
 
-def call(path: str, body: dict[str, Any] | None = None) -> Any:
-    r = urllib.request.Request(AUTO + path, None if body is None else json.dumps(body).encode(), {"X-Auto-Mix": "1"})
+def call(path: str, body: dict[str, Any] | None = None, at: str = AUTO, **headers: str) -> Any:
+    r = urllib.request.Request(at + path, None if body is None else json.dumps(body).encode(),
+                               {"X-Auto-Mix": "1", "Content-Type": "application/json"} | headers)
     return json.load(urllib.request.urlopen(r, timeout=10))
 
 
@@ -65,6 +70,16 @@ def small(name: str) -> None:
         print(f"SHOT {name} {text[i:i + 4000]}", flush=True)
 
 
+def start_dmx(folder: str) -> subprocess.Popen[bytes]:
+    """DMX Suite with pretend lights, letting phones in with a PIN."""
+    dmx = subprocess.Popen([sys.executable, "-m", "dmx_suite.cli", "run", "--sim", "--headless", "--fresh", "--port", "8505"], cwd=folder)
+    page = wait("DMX Suite open", lambda: urllib.request.urlopen(DMX + "/", timeout=10).read().decode())
+    token = {"X-DMX-Token": re.search(r'dmx-token" content="([^"]*)', page)[1]}  # type: ignore[index]
+    call("/api/access", {"action": "set_pin", "pin": DMX_PIN}, DMX, **token)
+    call("/api/access", {"action": "configure", "lan": True, "pin_local": False}, DMX, **token)
+    return dmx
+
+
 def main() -> None:
     size = adb("shell", "wm", "size").decode().split()[-1].split("x")
     scale = max(map(int, size)) / 1280                       # the screens are drawn 1280 wide
@@ -79,12 +94,37 @@ def main() -> None:
     def stew() -> float:
         return next(p["desk_db"] for p in call("/api/state")["parts"] if p["id"] == "stew")
 
-    data = tempfile.mkdtemp()
-    app = subprocess.Popen([sys.executable, "-m", "auto_mix", "--sim", "--no-window", "--data", data, "--port", "8765"])
-    try:
+    def pin(digits: str) -> None:
+        for k in digits:
+            tap(*keys[k])
+        shot("2-pin")
+        tap(787, 269)
+
+    def start_auto() -> subprocess.Popen[bytes]:
+        got = subprocess.Popen([sys.executable, "-m", "auto_mix", "--sim", "--no-window", "--data", data, "--port", "8765"])
         wait("Auto Mix Live open", lambda: call("/api/state")["link"]["status"] == "live")
-        call("/api/do/tablet", {"what": "on"})
         call("/api/do/control", {"on": True})
+        return got
+
+    def still_works(after: str) -> None:
+        """STEW's + moves the desk again, with nothing else touched."""
+        was = stew()
+
+        def up() -> bool:
+            tap(89, 150)
+            time.sleep(1)
+            return stew() > was + 0.8
+
+        began = time.monotonic()
+        wait("working again after " + after, up, 90)
+        print(f"after {after}: back in {time.monotonic() - began:.0f} s", flush=True)
+
+    keys = {str(n): (426 + 94 * ((n - 1) % 3), 269 + 70 * ((n - 1) // 3)) for n in range(1, 10)} | {"0": (520, 479)}
+    data = tempfile.mkdtemp()
+    dmx = start_dmx(sys.argv[1]) if len(sys.argv) > 1 else None
+    app = start_auto()
+    try:
+        call("/api/do/tablet", {"what": "on"})
         adb("install", str(APK))
         adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
         adb("shell", "am", "start", "-W", "-n", "live.zerofive.tablet/.MainActivity")
@@ -92,12 +132,13 @@ def main() -> None:
         shot("1-found")
         tap(990, 201)                                        # Enter PIN
         call("/api/do/tablet", {"what": "pin"})
-        keys = {str(n): (426 + 94 * ((n - 1) % 3), 269 + 70 * ((n - 1) // 3)) for n in range(1, 10)} | {"0": (520, 479)}
-        for k in call("/api/state")["tablet"]["pin"]:
-            tap(*keys[k])
-        shot("2-pin")
-        tap(787, 269)
+        pin(call("/api/state")["tablet"]["pin"])
         wait("added", lambda: call("/api/state")["tablet"]["tablets"], 20)
+        if dmx:
+            time.sleep(1)
+            tap(990, 361)
+            pin(DMX_PIN)
+            time.sleep(4)
         tap(133, 28)                                         # Home
         time.sleep(2)
         shot("3-home")
@@ -110,17 +151,49 @@ def main() -> None:
         time.sleep(1.5)
         shot("4-mixer")
         tap(420, 28)                                         # Auto Mix's own screen
-        time.sleep(4)
-        shot("5-auto-mix")
         time.sleep(10)
-        shot("5-auto-mix-later")
+        shot("5-auto-mix")
+        if dmx:
+            tap(320, 28)                                     # DMX Suite's own screen
+            time.sleep(12)
+            shot("6-lights")
         print(adb("logcat", "-d", "-s", "chromium:*", "cr_*:*").decode()[-3000:])
         adb("shell", "input", "keyevent", "BACK")
         time.sleep(1)
-        shot("6-back-home")
+        shot("7-back-home")
+        if dmx:
+            was = call("/api/state", None, DMX)["blackout"]
+            tap(989, 629)
+            wait("blackout", lambda: call("/api/state", None, DMX)["blackout"] != was, 10)
+            tap(989, 629)
+            wait("blackout off again", lambda: call("/api/state", None, DMX)["blackout"] == was, 10)
+
+        app.terminate()
+        app.wait(20)
+        time.sleep(4)
+        shot("8-auto-mix-gone")
+        app = start_auto()
+        still_works("Auto Mix restarting")
+        adb("shell", "input", "keyevent", "SLEEP")
+        time.sleep(20)
+        adb("shell", "input", "keyevent", "WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        still_works("the tablet sleeping")
+        # a router with no internet, like the band's at a gig: Android's own check of the internet can't get through
+        for which in ("http_url", "https_url", "fallback_url", "other_fallback_urls"):
+            adb("shell", "settings", "put", "global", "captive_portal_" + which, "http://10.0.2.2:9/")
+        adb("shell", "svc", "wifi", "disable")
+        time.sleep(8)
+        shot("9-no-wifi")
+        adb("shell", "svc", "wifi", "enable")
+        still_works("the Wi-Fi dropping, with no internet")
+        print("\n".join(x[:300] for x in adb("shell", "dumpsys", "connectivity").decode().splitlines() if "NetworkAgentInfo" in x)[:3000])
+        shot("10-at-the-end")
         print("works on the pretend tablet")
     finally:
         app.terminate()
+        if dmx:
+            dmx.terminate()
 
 
 if __name__ == "__main__":

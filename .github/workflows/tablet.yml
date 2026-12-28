@@ -37,7 +37,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pillow
+      - uses: actions/checkout@v4
+        with:
+          repository: Glen36-repo/0.05-dmx-suite
+          path: dmx
+      - run: pip install pillow ./dmx
       - name: Use it on a pretend tablet  # swiftshader_indirect dies part way through
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -50,7 +54,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none -skin 1920x1200
           disable-animations: true
-          script: python tablet/try_android.py
+          script: python tablet/try_android.py dmx
       - uses: actions/upload-artifact@v4
         if: always()
         with:

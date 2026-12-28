@@ -49,7 +49,7 @@ def _hash(key: str) -> str:
 class Tablets:
     def __init__(self, app: AutoMix, folder: Path, port: int = PORT) -> None:
         self.app, self.path, self.port = app, folder / "tablet.json", port
-        self.d: dict[str, Any] = {"on": False, "tablets": [], "tried": [], "kept": {}, "main_low": []}
+        self.d: dict[str, Any] = {"on": False, "tablets": [], "tried": [], "kept": {}, "main_low": [], "group": {}}
         try:
             self.d |= json.loads(self.path.read_text("utf8"))
         except FileNotFoundError:

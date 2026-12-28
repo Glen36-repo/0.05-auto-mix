@@ -50,9 +50,15 @@ class MainActivity : Activity() {
         if (has) fullScreen()
     }
 
+    override fun onResume() {
+        super.onResume()
+        js("window.woke && woke()")
+    }
+
     override fun onDestroy() {
         ours.destroy()
         theirs.destroy()
+        net.stop()
         super.onDestroy()
     }
 

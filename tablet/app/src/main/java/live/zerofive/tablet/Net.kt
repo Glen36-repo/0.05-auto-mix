@@ -2,6 +2,10 @@ package live.zerofive.tablet
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -16,10 +20,34 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /** Talks to the band's programs on the home network, and to nothing else. */
-class Net(private val context: Context) {
+class Net(context: Context) {
     private val pool = Executors.newCachedThreadPool()
     private val open = ConcurrentHashMap<String, HttpURLConnection>()
     private val shut = ConcurrentHashMap.newKeySet<String>()
+    private val cm = context.getSystemService(ConnectivityManager::class.java)
+    // Keeps the Wi-Fi awake between packets, so a fader doesn't lag. Android lets go of it when the app isn't in front.
+    private val awake = context.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "tablet")
+    @Volatile private var home: Network? = null
+
+    /** The band's router often has no internet, and then Android would rather send us nowhere, or over mobile data. */
+    private val wifi = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { home = network; cm.bindProcessToNetwork(network) }
+        override fun onLost(network: Network) { if (home == network) { home = null; cm.bindProcessToNetwork(null) } }
+    }
+
+    init {
+        System.setProperty("http.keepAlive", "false")  // a press sent down a connection that had died could go twice
+        cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), wifi)
+        awake.acquire()
+    }
+
+    fun stop() {
+        cm.unregisterNetworkCallback(wifi)
+        awake.release()
+        for (id in open.keys) close(id)
+        pool.shutdown()
+    }
 
     /** Plain http to a home address, written as numbers, so a name can't lead it anywhere else. */
     private fun connect(q: JSONObject): HttpURLConnection {
@@ -44,7 +72,9 @@ class Net(private val context: Context) {
             if (q.has("body")) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")
-                c.outputStream.use { it.write(q.getString("body").toByteArray()) }
+                val body = q.getString("body").toByteArray()
+                c.setFixedLengthStreamingMode(body.size)  // and never sent again by itself
+                c.outputStream.use { it.write(body) }
             }
             val status = c.responseCode
             var text = (if (status < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() } ?: ""
@@ -85,8 +115,7 @@ class Net(private val context: Context) {
     /** Which addresses on this home network answer on these ports. Only the 254 nearest ours, however big the network is. */
     fun scan(ports: List<Int>, done: (JSONArray) -> Unit) = pool.execute {
         val found = JSONArray()
-        val cm = context.getSystemService(ConnectivityManager::class.java)
-        val mine = cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
+        val mine = cm.getLinkProperties(home ?: cm.activeNetwork)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
         if (mine != null) {
             val near = mine.hostAddress!!.substringBeforeLast('.')
             val lookers = Executors.newFixedThreadPool(64)

@@ -11,7 +11,7 @@ import pytest
 
 from auto_mix.core import AutoMix, Refused
 from auto_mix.desk.scale import fader_db, fader_raw
-from auto_mix.hands import KINDS
+from auto_mix.hands import KINDS, Hands
 
 from .conftest import do, wait
 
@@ -230,6 +230,19 @@ def test_talk_and_break(app, desk, hands):
     app.undo()
     wait(lambda: not app.busy, what="undone")
     assert not hands.view()["talk"]
+
+
+def test_break_can_be_taken_off_after_the_app_restarts(app, desk, hands):
+    before = dict(desk.values)
+    hands.do("break", {"on": True})
+    seen(desk, "line/ch10/mute", 1)
+    again = Hands(app, json.loads(app.tablets.path.read_text("utf8")), lambda: None)
+    assert again.is_on("break") and not again.is_on("talk")
+    again.do("break", {"on": False})
+    wait(lambda: {k: v for k, v in desk.values.items() if before[k] != v} == {}, what="all as it was")
+    old = json.loads(app.tablets.path.read_text("utf8"))
+    old["group"]["break"]["at"] -= 13 * 3600                           # last night's
+    assert not Hands(app, old, lambda: None).is_on("break")
 
 
 # ------------------------------------------------------------------ monitors, effects, sound
