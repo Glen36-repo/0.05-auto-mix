@@ -166,6 +166,7 @@ def main() -> None:
             was = call("/api/state", None, DMX)["blackout"]
             tap(989, 629)
             wait("blackout", lambda: call("/api/state", None, DMX)["blackout"] != was, 10)
+            time.sleep(1.5)                                  # a person waits for the button to light up
             tap(989, 629)
             wait("blackout off again", lambda: call("/api/state", None, DMX)["blackout"] == was, 10)
 

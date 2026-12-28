@@ -377,7 +377,8 @@ const DO = {
   mix: (d) => { mix = d.id; }, view: (d) => { view = d.v; sel = null; }, open: (d) => { sel = d.id === sel ? null : d.id || null; if (sel) { if (page !== 'mixer') mix = 'main'; page = 'mixer'; } }, sound: (d) => { sound = d.v; },
   mute: (d) => auto('mute', { mix: d.mix, ...(d.id ? { id: d.id } : {}), on: !!d.on }), group: (d) => auto(d.what, { on: !desk()?.[d.what] }),
   switch: (d) => auto('switch', { id: d.id, which: d.which, on: !!d.on }), undo: (d) => { held.clear(); return d.who === 'auto' ? auto('undo') : host('undo'); }, stop: () => auto('stop'), control: () => auto('control', { on: true }),
-  lights: (d) => d.what === 'auto' ? press('dmx', '/api/autopilot/power', { on: !!d.on }) : dmx(d.what, { on: !!d.on }), mood: (d) => press('dmx', '/api/autopilot/action', { action: 'mood', mood: d.mood }),
+  // lit as soon as DMX Suite has said yes, without waiting for its next word
+  lights: async (d) => { const on = !!d.on, own = d.what === 'auto'; if (await (own ? press('dmx', '/api/autopilot/power', { on }) : dmx(d.what, { on })) && up('dmx')) { if (own) PROG.dmx.now.autopilot.on = on; else PROG.dmx.now[d.what] = on; draw(); } }, mood: (d) => press('dmx', '/api/autopilot/action', { action: 'mood', mood: d.mood }),
   allDry: (d) => host('dry', { on: !!d.on }), dry: (d) => host('set', { at: d.id + '/dry', to: d.on ? 1 : 0 }), ab: (d) => host('ab', { id: d.id }), plugOn: (d) => host('set', { at: `slot/${d.id}/on`, to: d.on ? 1 : 0 }),
   rack: (d) => { rack = +d.n; tab = 'knobs'; choosing = false; }, tab: (d) => { tab = d.id; choosing = false; getSettings(); },
   choose: () => { choosing = !choosing; if (choosing) { all = null; askSettings(tab).then((s) => { all = s; draw(); }); } else getSettings(); },
