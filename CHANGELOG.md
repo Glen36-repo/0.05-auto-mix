@@ -1,6 +1,7 @@
 # Changelog
 
-## Next version
+## 0.8.0 (28/12/2026)
+- **The tablet's own app** is in `tablet/`: Home, Mixer, Plugins, and each program's own screen. It finds the programs by itself, whichever PC they're on, and greys out any that aren't running. Get it from this page's releases, tablet-v0.1.0.
 - **The band's tablet can work the desk through the app** (Glen, 28/12/2026). Press Tablet at the top, turn it on, then Add a tablet and type the PIN on it. It's off until you do that, and only answers on your own network.
 - From the tablet: every fader, 1 dB at a time or by dragging, mutes, monitor mixes, effects, pan, EQ and compression, and mute on MAIN. TALK turns the effects off, BREAK leaves only the PC's music. On 0.05 FOH, MAIN moves the sub and bass cab with it. Undo and STOP work as they do here, and it needs Control on.
 - A mute from the tablet is only on the desk. The preset keeps what it had.
