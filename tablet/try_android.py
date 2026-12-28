@@ -112,6 +112,9 @@ def main() -> None:
         tap(420, 28)                                         # Auto Mix's own screen
         time.sleep(4)
         shot("5-auto-mix")
+        time.sleep(10)
+        shot("5-auto-mix-later")
+        print(adb("logcat", "-d", "-s", "chromium:*", "cr_*:*").decode()[-3000:])
         adb("shell", "input", "keyevent", "BACK")
         time.sleep(1)
         shot("6-back-home")
