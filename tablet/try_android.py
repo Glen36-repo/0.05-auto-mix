@@ -3,6 +3,8 @@ faders with a finger. Run by .github/workflows/tablet.yml with an emulator alrea
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import subprocess
 import sys
@@ -43,7 +45,24 @@ def wait(what: str, ready: Callable[[], Any], seconds: float = 60) -> Any:
 
 def shot(name: str) -> None:
     SHOTS.mkdir(exist_ok=True)
-    (SHOTS / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+    for _ in range(6):                                       # the emulator's screen now and then can't be read
+        try:
+            (SHOTS / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+            return small(name)
+        except subprocess.CalledProcessError as e:
+            print("no picture yet:", e.stderr.decode()[-200:], adb("devices").decode())
+            time.sleep(5)
+
+
+def small(name: str) -> None:
+    """A little copy in the log, so it can be looked at without downloading anything."""
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.open(SHOTS / f"{name}.png").convert("RGB").resize((800, 500)).save(buf, "JPEG", quality=50)
+    text = base64.b64encode(buf.getvalue()).decode()
+    for i in range(0, len(text), 4000):
+        print(f"SHOT {name} {text[i:i + 4000]}", flush=True)
 
 
 def main() -> None:
