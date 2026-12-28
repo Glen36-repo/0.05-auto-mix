@@ -59,7 +59,11 @@ On channel 22, named REF MIC (Glen, 23/12/2026; SPARE was the first idea). 48V o
 
 PC music is on in Glen IEM, C mon, Chris and J Mon, so speaker check noise goes there: in-ears out.
 
+## EQ, compression and effects (28/12/2026)
+Read off the desk's settings 22/12, never written: `line/chN/eq/` `eqallon`, `eqbandon1-4`, `eqgain1-4`, `eqfreq1-4`, `eqq1-4`, `eqtype1-4`; `line/chN/comp/` `on`, `threshold`, `ratio`, `attack`, `release`, `gain`. The scales are in `desk/strip.py`. From other people's notes, not looked for on ours: `line/chN/FXA` to `FXH`, how much goes to each effect. The EQ and compressor scales are only right for the desk's standard ones.
+
 ## Still to test
+- **The tablet's controls**, amps off: Tablet, "Try them on the desk". It covers monitor sends, levels and mutes, effects, pan, mute on MAIN, EQ and compression, and says what didn't work.
 - **Pans** (app 0.5.0): writing `line/chN/pan`, and whether it turns the pans in the stereo monitor mixes (Glen IEM, J Mon). Amps off.
 - **Monitor sends** (app 0.7.0), amps off: Learn, pull a few sends down, soundcheck, check they come back, Undo. Is a stereo monitor (Glen IEM, J Mon) one mix or two on the desk, and does `aux/chM/link` say so?
 1. Pull the network cable during a soundcheck, plug it back in.

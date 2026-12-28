@@ -36,6 +36,7 @@ from .soundcheck import DOWN_DB, Echoes, Monitor, Overall, Part, Send, Soundchec
 from .tune import parse_mic_file
 from .tuner import Tuner
 from .update import Updater
+from .web.tablet import Tablets
 
 log = logging.getLogger(__name__)
 
@@ -92,14 +93,16 @@ class AutoMix:
         self.levels = Levels()
         desk = self.settings.d["desk"]
         self.link = DeskLink(client_id, host=host or desk["host"], port=port, model=desk["model"], serial=desk["serial"],
-                             allowed=self.allowed, on_levels=self._meters, on_fader=self._fader_moved)
+                             allowed=self.allowed,
+                             by_hand=lambda key: self.hands.may_write(key), on_levels=self._meters, on_fader=self._fader_moved)
         self.glide_s = glide_s
         self.control = False
         self.busy = ""
         self.message = self.settings.problem or "View only. Nothing on the desk will change until you turn Control on."
         self.events: deque[tuple[float, str]] = deque(maxlen=200)
         self._plan: Plan | None = None
-        self._undo: deque[tuple[str, dict[str, float], dict[str, Any]]] = deque(maxlen=20)
+        # what it was, the desk before, and the settings before (None: a hand on the tablet, which changes no settings)
+        self._undo: deque[tuple[str, dict[str, float], dict[str, Any] | None]] = deque(maxlen=60)
         self._lock = threading.RLock()
         self._cancel = threading.Event()
         self._gliding: tuple[set[str], Echoes] = (set(), Echoes())
@@ -122,14 +125,18 @@ class AutoMix:
         self.tap: list[tuple[float, float, dict[int, float]]] | None = None  # while measuring: time, mic, PC music levels
         self.tuner = Tuner(self)
         self.updater = Updater(folder, self.update_blocked)
+        self.tablets = Tablets(self, folder)
+        self.hands = self.tablets.hands
 
     def start(self) -> None:
         threading.Thread(target=self._listen, name="listener", daemon=True).start()
         self.link.start()
+        self.tablets.start()
 
     def stop_app(self) -> None:
         self._down.set()
         self._cancel.set()
+        self.tablets.close()
         self.link.stop()
 
     def say(self, text: str) -> None:
@@ -151,7 +158,7 @@ class AutoMix:
         ok |= {f"line/ch{c}/aux{m['mix']}" for p in s.parts if p.get("sub_only") for c in p["channels"] for m in s.low_mixes}
         ok |= {f"line/ch{c}/lr" for c in self._noise_channels()}  # speaker check
         ok |= {k for p in s.parts if (k := self._pan_key(p))}  # only when a preset is put on the desk, or undone
-        return key in ok or key in self._mon_keys or self.tuner.may_write(key)
+        return key in ok or key in self._mon_keys or self.tuner.may_write(key) or self.hands.may_write(key)
 
     def _noise_channels(self) -> list[int]:
         return next((x.get("channels", []) for x in self.settings.extras if x["id"] == self.settings.d["noise_from"]), [])
@@ -201,7 +208,7 @@ class AutoMix:
 
     @staticmethod
     def _is_fader(key: str) -> bool:
-        return key.endswith("/volume") or key.rsplit("/", 1)[1].startswith("aux")
+        return key.endswith("/volume") or key.rsplit("/", 1)[1].startswith(("aux", "FX"))
 
     def _mute_keys(self, item: dict[str, Any]) -> list[str]:
         return ([f"line/ch{c}/mute" for c in item.get("channels", [])]
@@ -730,6 +737,8 @@ class AutoMix:
             plan = Plan("", done=f"Undone: {what.split('. ')[0].rstrip('.')}.")
 
             def back() -> None:
+                if settings is None:
+                    return
                 # what was saved since isn't part of the change: a venue's GEQs and the mic stay
                 self.settings.d = settings | {k: self.settings.d[k] for k in ("tunes", "mic", "match_usual", "speakers_usual")}
                 self.settings.save()
@@ -1261,6 +1270,7 @@ class AutoMix:
             if not self.allowed(k):
                 raise Refused(f"Refused: {k} is not something this app may change.")
         self._cancel.clear()
+        self.hands.settle()
         self.busy = plan.done or "changing the desk"
         threading.Thread(target=self._work, args=(plan, old, before, others), name="desk-change", daemon=True).start()
 
@@ -1356,7 +1366,7 @@ class AutoMix:
             except queue.Full:
                 pass
         keys, echoes = self._gliding
-        if key in keys and not echoes.ours(time.monotonic(), key, raw):
+        if key in keys and not echoes.ours(time.monotonic(), key, raw) and not self.hands.ours(key, raw):
             self._let_go.add(key)
 
     def _check(self, sent: dict[str, float]) -> list[str]:
@@ -1456,5 +1466,5 @@ class AutoMix:
                 "ask": {"token": plan.token, "title": plan.title, "lines": plan.lines, "warnings": plan.warnings,
                         "moves_desk": bool(plan.writes), "go": plan.go or ("Do it" if plan.writes else "Save")} if plan else None,
                 "can_undo": self._undo[-1][0] if self._undo else None,
-                "update": self.updater.view(),
+                "update": self.updater.view(), "tablet": self.tablets.view(),
             }

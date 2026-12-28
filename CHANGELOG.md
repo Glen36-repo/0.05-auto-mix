@@ -1,6 +1,10 @@
 # Changelog
 
 ## Next version
+- **The band's tablet can work the desk through the app** (Glen, 28/12/2026). Press Tablet at the top, turn it on, then Add a tablet and type the PIN on it. It's off until you do that, and only answers on your own network.
+- From the tablet: every fader, 1 dB at a time or by dragging, mutes, monitor mixes, effects, pan, EQ and compression, and mute on MAIN. TALK turns the effects off, BREAK leaves only the PC's music. On 0.05 FOH, MAIN moves the sub and bass cab with it. Undo and STOP work as they do here, and it needs Control on.
+- A mute from the tablet is only on the desk. The preset keeps what it had.
+- **Not tried on the real desk yet:** monitor levels and mutes, monitor sends, effects levels, pan, EQ, compression and mute on MAIN. They stay off until you press "Try them on the desk" under Tablet, with the amps off. It tries each one on a spare channel, checks the desk took it, and puts it back.
 - The app keeps looking for updates while it's open, every four hours. Before, it only looked once, after opening.
 
 ## 0.7.0 (27/12/2026)

@@ -20,6 +20,7 @@
   <span class="grow"></span>
   <span id="badge" class="badge" hidden></span>
   <span id="link" role="status"></span>
+  <button id="tablet" type="button" class="small">Tablet</button>
   <button id="updates" type="button" class="small">Updates</button>
   <button id="control" type="button"></button>
 </header>
@@ -67,6 +68,16 @@
   <p>You have <b id="upver"></b>. <span id="uptext" role="status"></span></p>
   <p id="upask" hidden>The app closes, updates and opens again. The desk keeps its mix. Windows will ask you to say Yes.</p>
   <div class="row"><button type="button" id="upcheck">Check now</button><button type="button" id="upgo" class="go" hidden></button></div>
+  <div class="row"><button type="button" data-close>Close</button></div></dialog>
+<dialog id="tabdlg"><h2>Tablet</h2>
+  <p>Lets the band's Android tablet work the desk through this app. Only on your own network.</p>
+  <p id="tabbad" class="warn" hidden></p>
+  <div class="row"><button type="button" id="tabon" aria-pressed="false"></button><button type="button" id="tabadd" class="go">Add a tablet</button></div>
+  <p id="tabpin" class="live" role="status"></p><p id="tabwhere"></p>
+  <ul id="tablist"></ul>
+  <div id="tabtry"><h3>Try the new controls</h3>
+    <p>Never tried on the real desk, so they're off: <span id="tableft"></span>. With the amps off and nobody playing, this tries each one and puts it back.</p>
+    <div class="row"><button type="button" id="tabgo">Try them on the desk</button></div></div>
   <div class="row"><button type="button" data-close>Close</button></div></dialog>
 <dialog id="name"><form method="dialog"><h2>Save as new preset</h2><p>Copies the targets, mutes, pans, learned mix and monitors.</p>
   <label>Name <input id="newname" maxlength="30" autocomplete="off"></label>

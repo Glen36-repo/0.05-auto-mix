@@ -12,6 +12,7 @@ $p = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NO
 if ($p.ExitCode -ne 0) { throw "install failed ($($p.ExitCode))" }
 foreach ($f in "0.05 AUTO MIX.exe", "auto-mix.exe") { if (-not (Test-Path (Join-Path $app $f))) { throw "$f is missing" } }
 if (-not (Get-NetFirewallRule -DisplayName "0.05 AUTO MIX" -ErrorAction SilentlyContinue)) { throw "no firewall rule" }
+if (@(Get-NetFirewallRule -DisplayName "0.05 AUTO MIX" | Get-NetFirewallPortFilter | Where-Object { $_.Protocol -eq "TCP" -and $_.LocalPort -eq 8766 }).Count -ne 1) { throw "no firewall rule for the tablet" }
 $servers = (Get-Content $claude -Raw | ConvertFrom-Json).mcpServers
 if (-not $servers.'0.05-auto-mix' -or $servers.'dmx-suite'.command -ne "keep me") { throw "Claude's settings are wrong" }
 Write-Host "Installed"

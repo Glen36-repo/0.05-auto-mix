@@ -46,6 +46,12 @@ def start_values() -> dict[str, Any]:
         s |= {pre + "username": NAMES.get(c, f"Ch. {c}"), pre + "volume": VOLUME.get(c, 0.0), pre + "lr": 1.0, pre + "48v": 0.0,
               pre + "mute": 1.0 if c > 12 and c not in (23, 24) or c == 12 else 0.0, pre + "link": float(c in (9, 10, 23, 24)),
               pre + "preampgain": .2, pre + "pan": {7: 0.0, 8: 1.0, 9: 0.0, 10: 1.0, 23: 0.0, 24: 1.0}.get(c, .5)}
+        s |= {pre + f"FX{x}": {1: .45, 2: .45, 3: .45}.get(c, 0.0) if x != "C" else 0.0 for x in "ABCD"}
+        s |= {pre + "eq/eqallon": 1.0, pre + "comp/on": float(c < 9), pre + "comp/threshold": .6, pre + "comp/ratio": .5,
+              pre + "comp/attack": .3, pre + "comp/release": .4, pre + "comp/gain": 0.0}
+        for b, f, t in ((1, .2, 1 / 3), (2, .45, 1.0), (3, .65, 1.0), (4, .85, 2 / 3)):
+            s |= {f"{pre}eq/eqgain{b}": .5, f"{pre}eq/eqfreq{b}": f, f"{pre}eq/eqq{b}": .5, f"{pre}eq/eqbandon{b}": 1.0,
+                  f"{pre}eq/eqtype{b}": t}
         for a in range(1, 17):
             s[pre + f"assign_aux{a}"] = 1.0
             if a in (3, 9):  # stereo monitor mixes, with pans of their own

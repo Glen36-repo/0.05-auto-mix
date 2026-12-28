@@ -30,6 +30,12 @@ QUIET_S = 3.0  # no meters for this long, after they had been coming: the link i
 # The only pan it may write is a channel's own in Main (line/chN/pan), never one in a mix.
 FORBIDDEN = re.compile(r"preampgain|digitalgain|10db_boost|48v|phantom|^(?!line/).*/aux\d+$|assign_aux(?!1[12]$)\d+$"
                        r"|^aux/ch(?!1[12]/(?:mute|volume)$)|^(?!line/ch\d+/pan$).*pan$|/eq/|/comp/|/gate/|^geq/ch\d+/(?!gain\d+$|on$)|permissions|presets|global/|main/(?!ch1/volume$)")
+# The same for what someone moved with a finger on the tablet (hands.py, Glen 28/12/2026): there also a monitor's level and mute,
+# MAIN's mute, and a channel's EQ and compression.
+NEVER_BY_HAND = re.compile(
+    r"preampgain|digitalgain|10db_boost|48v|phantom|^(?!line/).*/aux\d+$|assign_aux(?!1[12]$)\d+$|^aux/(?!ch\d+/(?:mute|volume)$)"
+    r"|^(?!line/ch\d+/pan$).*pan$|^(?!line/).*/(?:eq|comp)/|/eq/eqtype|/gate/|^geq/|permissions|presets|global/"
+    r"|main/(?!ch1/(?:volume|mute)$)")
 
 SEND_OR_FADER = re.compile(r"/(volume|aux\d+)$")
 
@@ -65,10 +71,11 @@ def discover(timeout: float, model: str = "StudioLive 24R", serial: str | None =
 class DeskLink:
     def __init__(self, client_id: str, *, host: str | None = None, port: int = p.CONTROL_PORT, model: str = "StudioLive 24R",
                  serial: str | None = None, allowed: Callable[[str], bool] = lambda key: False,
+                 by_hand: Callable[[str], bool] = lambda key: False,
                  on_levels: Callable[[float, dict[int, float], dict[int, float]], None] | None = None,
                  on_fader: Callable[[str, float], None] | None = None) -> None:
         self.client_id, self.fixed_host, self.fixed_port = client_id, host, port
-        self.model, self.serial, self.allowed = model, serial, allowed
+        self.model, self.serial, self.allowed, self.by_hand = model, serial, allowed, by_hand
         self.on_levels, self.on_fader = on_levels, on_fader
         self.status = "looking"  # looking | connecting | live | lost
         self.detail = ""
@@ -104,7 +111,8 @@ class DeskLink:
 
     def write(self, key: str, value: float) -> None:
         """Change one desk setting. Refused unless it's on the app's own short list."""
-        if FORBIDDEN.search(key) or not self.allowed(key):
+        never = NEVER_BY_HAND if self.by_hand(key) else FORBIDDEN
+        if never.search(key) or not self.allowed(key):
             raise WriteRefused(f"{key} is not something this app may change")
         if not 0.0 <= value <= 1.0:
             raise WriteRefused(f"{key}: {value} is out of range")

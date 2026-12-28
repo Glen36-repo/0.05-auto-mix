@@ -9,10 +9,12 @@ import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ..core import AutoMix, Refused
 from ..desk.link import WriteRefused
+
+if TYPE_CHECKING:
+    from ..core import AutoMix
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -52,6 +54,7 @@ def actions(app: AutoMix) -> dict[str, Any]:
         "stop": lambda b: app.stop(),
         "update_check": lambda b: app.updater.check(),
         "update": lambda b: app.updater.install(),
+        "tablet": lambda b: app.tablets.do(str(b["what"]), str(b.get("tablet", ""))),
     }
 
 
@@ -68,6 +71,16 @@ class Handler(BaseHTTPRequestHandler):
             return True
         self._send(403, b"This app only answers on this PC.", "text/plain")
         return False
+
+    # the tablet's way in (tablet.py) has less of these three
+    def _actions(self) -> dict[str, Any]:
+        return actions(self.app)
+
+    def _snapshot(self) -> dict[str, Any]:
+        return self.app.snapshot()
+
+    def _going(self) -> bool:
+        return True
 
     def _send(self, code: int, body: bytes, kind: str) -> None:
         self.send_response(code)
@@ -86,14 +99,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = self.path.split("?")[0]
         if path == "/api/state":
-            return self._json(200, self.app.snapshot())
+            return self._json(200, self._snapshot())
         if path == "/api/log":
             return self._json(200, [{"at": t, "text": x} for t, x in self.app.events])
         if path == "/api/reduction":  # as the desk sends it, to work out what is what
             raw = {"reduction": self.app.link.reduction, "levels": self.app.link.meter_level}
             return self._json(200, {k: {f"{a},{b}": list(v) for (a, b), v in rows.items()} for k, rows in raw.items()})
         if path == "/api/events":
-            return self._stream(self.app.snapshot, UPDATE_S)
+            return self._stream(self._snapshot, UPDATE_S)
         if path == "/api/meters":
             return self._stream(self.app.meters, METERS_S)
         file = (STATIC / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
@@ -109,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
         try:
-            while True:
+            while self._going():
                 self.wfile.write(b"data: " + json.dumps(what()).encode() + b"\n\n")
                 self.wfile.flush()
                 time.sleep(every_s)
@@ -117,13 +130,15 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_POST(self) -> None:
+        from ..core import Refused
+
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(min(length, 262144))
         if not self._local():
             return
         if self.headers.get(HEADER) != "1":
             return self._json(403, {"error": "Not from the app's own screen."})
-        act = actions(self.app).get(self.path.removeprefix("/api/do/"))
+        act = self._actions().get(self.path.removeprefix("/api/do/"))
         if act is None:
             return self._json(404, {"error": "No such action."})
         try:
@@ -134,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": f"Bad request: {e}"})
         except OSError as e:
             return self._json(409, {"error": f"The desk didn't answer: {e}"})
-        self._json(200, self.app.snapshot())
+        self._json(200, self._snapshot())
 
 
 def serve(app: AutoMix, port: int) -> ThreadingHTTPServer:

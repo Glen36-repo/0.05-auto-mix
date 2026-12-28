@@ -25,7 +25,7 @@ CloseApplications=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Desktop shortcut"
-Name: "firewall"; Description: "Let the 24R's meters through Windows Firewall (this app only, local network only)"
+Name: "firewall"; Description: "Let the 24R's meters and the band's tablet through Windows Firewall (this app only, local network only)"
 Name: "claude"; Description: "Let Claude on this PC read the mix (it can't change anything)"
 
 [InstallDelete]
@@ -44,6 +44,8 @@ Name: "{autodesktop}\0.05 AUTO MIX"; Filename: "{app}\0.05 AUTO MIX.exe"; Workin
 ; remove first, so reinstalling doesn't leave two
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""0.05 AUTO MIX"""; Flags: runhidden; Tasks: firewall
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""0.05 AUTO MIX"" dir=in action=allow protocol=UDP remoteip=localsubnet program=""{app}\0.05 AUTO MIX.exe"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "Letting the 24R's meters through the firewall..."; Tasks: firewall
+; the band's tablet. Nothing listens there until it's turned on in the app
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""0.05 AUTO MIX"" dir=in action=allow protocol=TCP localport=8766 remoteip=localsubnet program=""{app}\0.05 AUTO MIX.exe"" enable=yes profile=any"; Flags: runhidden; Tasks: firewall
 Filename: "{app}\auto-mix.exe"; Parameters: "claude-setup"; Flags: runhidden runasoriginaluser; StatusMsg: "Adding it to Claude..."; Tasks: claude
 Filename: "{app}\0.05 AUTO MIX.exe"; Description: "Open 0.05 AUTO MIX now"; Flags: postinstall nowait skipifsilent
 ; after an update from inside the app

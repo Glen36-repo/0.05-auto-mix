@@ -5,7 +5,7 @@ import { drawAnalyse } from './analyse.js';
 import { drawLearned } from './learned.js';
 import { drawTune } from './tune.js';
 import { playNoise } from './noise.js';
-import { $, LO, HI, act, buttons, el, num, onDraw, page, pos, put, wheel } from './common.js';
+import { $, LO, HI, act, btn, buttons, el, num, onDraw, page, pos, put, wheel } from './common.js';
 const OFF = -83;
 const desk = (v) => v === null ? '\u2013' : v <= OFF ? 'Off' : num(v);
 const when = (s) => new Date(s * 1000).toLocaleString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -130,6 +130,7 @@ function draw(d) {
   playNoise(d.noise.on && d.noise.page === page, d.noise);
   drawMic(d);
   drawUpdate(d.update);
+  drawTablet(d.tablet);
   const A = $('#ask');
   if (d.ask && asked !== d.ask.token) {
     asked = d.ask.token; put($('h2', A), d.ask.title);
@@ -183,6 +184,30 @@ function drawUpdate(u) {
 U.onclick = () => $('#updlg').showModal();
 $('#upcheck').onclick = () => act('update_check');
 $('#upgo').onclick = () => act('update');
+
+// The tablet's own copy of this screen gets no `tablet`, so it can't add another or turn itself on.
+let tabs = '';
+function drawTablet(t) {
+  $('#tablet').hidden = !t;
+  if (!t || !$('#tabdlg').open) return;
+  const on = $('#tabon'), pin = t.pin;
+  on.setAttribute('aria-pressed', t.on); put(on, t.on ? 'Tablet is on' : 'Tablet is off'); $('#tabadd').disabled = !t.on;
+  put($('#tabbad'), error || t.problem); $('#tabbad').hidden = !$('#tabbad').textContent;
+  put($('#tabpin'), pin ? `PIN ${pin.slice(0, 3)} ${pin.slice(3)}` : '');
+  put($('#tabwhere'), pin ? `Type it on the tablet in the next ${Math.ceil(t.pin_left / 60)} min. It works once. If the tablet can't find this PC, type ${t.addresses[0] ?? 'its address'}.`
+    : t.on && t.addresses[0] ? 'This PC is ' + t.addresses[0] : '');
+  const key = JSON.stringify(t.tablets);
+  if (tabs !== key) {
+    tabs = key;
+    $('#tablist').replaceChildren(...t.tablets.map((x) => { const li = el('li', '', `${x.name}, added ${when(x.at)} `); li.append(btn('Forget', () => act('tablet', { what: 'forget', tablet: x.id }), 'small')); return li; }));
+  }
+  $('#tabtry').hidden = !t.to_try.length; put($('#tableft'), t.to_try.join(', '));
+  $('#tabgo').disabled = !!S.busy; put($('#tabgo'), t.trying ? 'Trying ' + t.trying : 'Try them on the desk');
+}
+$('#tablet').onclick = () => { $('#tabdlg').showModal(); if (S) drawTablet(S.tablet); };
+$('#tabon').onclick = () => act('tablet', { what: S.tablet.on ? 'off' : 'on' });
+$('#tabadd').onclick = () => act('tablet', { what: 'pin' });
+$('#tabgo').onclick = async () => { await act('tablet', { what: 'try' }); if (!error) $('#tabdlg').close(); };
 
 $('#yes').onclick = () => act('confirm', { token: asked });
 $('#no').onclick = () => act('cancel');
