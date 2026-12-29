@@ -233,7 +233,7 @@ function drawPlugs(p) {
     const say = r.problem || (r.fell ? `Went back to dry at ${clock(r.fell.at)}: ${r.fell.why}.`
       : { plugins: 'On its plugins', dry: 'Dry', both: 'Both are in Main. Pick one.', none: 'Neither is in Main. Pick one.' }[r.where] ?? '')
       + (r.faults.length ? ` Switched off in the rack: ${r.faults.join(', ')}.` : '');
-    const text = el('div', 'grow'); text.append(el('b', '', r.name), el('br'), el('span', '', `Channel ${r.from.join(' + ') || '?'}, back on ${r.back.join(' + ') || '?'}. ${say}`));
+    const text = el('div', 'grow'); text.append(el('b', '', r.name), el('br'), el('span', '', `${r.mix.length ? 'Mix ' + r.mix.join(' + ') + ' (the whole PA)' : 'Channel ' + (r.from.join(' + ') || '?')}, back on ${r.back.join(' + ') || '?'}. ${say}`));
     const a = btn('Plugins', () => act('plugins', { rack: r.id, on: true }), 'small'), b = btn('Dry', () => act('plugins', { rack: r.id, on: false }), 'small');
     a.setAttribute('aria-pressed', on); b.setAttribute('aria-pressed', r.where === 'dry'); a.disabled = b.disabled = !!r.problem;
     li.append(text, a, b);

@@ -73,6 +73,16 @@ Read off the desk's settings 22/12, never written: `line/chN/eq/` `eqallon`, `eq
   7. Plugins again, then pull the USB cable from the desk while talking into the mic. Dry again.
   8. Undo after a switch puts it back. With Control off, closing the Plugin Host only shows the red warning.
   9. Does the desk's own meter for a return channel (25 to 32) read anything sensible? On 23/12 it didn't.
+- **A plugin on the whole PA** (app 0.9.0, a test), speakers off. The desk can't feed Main's outputs from the PC (read 29/12/2026: no patch for them; PreSonus says USB only comes into input channels). So, on the desk, saved as a scene of its own:
+  1. Mixes 13 and 14: linked, FlexMix mode Subgroup, unmuted, fader at 0 dB, talkback out. They go to the PC on USB 53 and 54 by themselves.
+  2. Every channel that's in Main, and FX returns A to C: into that subgroup and out of Main. Nothing else changes on them.
+  3. Channels 29 and 30: linked, input USB, in no mix and no group (never 13 / 14: that howls), effect sends off, EQ, gate and compressor off, unmuted, fader at 0 dB, out of Main to start with.
+  4. In the Plugin Host: a stereo rack from channels 53 + 54, back on 29 + 30.
+  5. Here: Control on, Plugins. The rack shows as "Mix 13 + 14 (the whole PA)". Plugins: the subgroup is out of Main and 29 / 30 are in. Dry: the other way round.
+  6. Close the Plugin Host: within two seconds the subgroup is back in Main.
+  7. To find out: what `busmode` reads for a Subgroup (0.5 is a guess), whether `assign_auxM` is what puts a channel in a subgroup, and whether `lr_assign` on a mix is its Main switch.
+  8. Mixes 11 (sub) and 12 (Bass Cab) are fed from the channels, so they miss the plugin and lead the tops by the USB delay (7.0 ms at 128, plus the plugin). `busdelay` on each is there to match them. Not ours to write.
+  9. Presets, the speaker check and Tune PA read and write channels' `lr`, and don't know this layout. Don't use them with it yet.
 - **The tablet's controls**, amps off: Tablet, "Try them on the desk". It covers monitor sends, levels and mutes, effects, pan, mute on MAIN, EQ and compression, and says what didn't work.
 - **Pans** (app 0.5.0): writing `line/chN/pan`, and whether it turns the pans in the stereo monitor mixes (Glen IEM, J Mon). Amps off.
 - **Monitor sends** (app 0.7.0), amps off: Learn, pull a few sends down, soundcheck, check they come back, Undo. Is a stereo monitor (Glen IEM, J Mon) one mix or two on the desk, and does `aux/chM/link` say so?

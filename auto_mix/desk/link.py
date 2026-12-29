@@ -30,7 +30,7 @@ QUIET_S = 3.0  # no meters for this long, after they had been coming: the link i
 # monitor's own level, mute, pan or a send's switch. On Main, only the fader.
 # The only pan it may write is a channel's own in Main (line/chN/pan), never one in a mix.
 FORBIDDEN = re.compile(r"preampgain|digitalgain|10db_boost|48v|phantom|^(?!line/).*/aux\d+$|assign_aux(?!1[12]$)\d+$"
-                       r"|^aux/ch(?!1[12]/(?:mute|volume)$)|^(?!line/ch\d+/pan$).*pan$|/eq/|/comp/|/gate/|^geq/ch\d+/(?!gain\d+$|on$)|permissions|presets|global/|main/(?!ch1/volume$)")
+                       r"|^aux/ch(?!1[12]/(?:mute|volume)$|\d+/lr_assign$)|^(?!line/ch\d+/pan$).*pan$|/eq/|/comp/|/gate/|^geq/ch\d+/(?!gain\d+$|on$)|permissions|presets|global/|main/(?!ch1/volume$)")
 # The same for what someone moved with a finger on the tablet (hands.py, Glen 28/12/2026): there also a monitor's level and mute,
 # MAIN's mute, and a channel's EQ and compression.
 NEVER_BY_HAND = re.compile(

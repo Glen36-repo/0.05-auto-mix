@@ -12,6 +12,9 @@ Dry is the desk's normal state. A rack takes a channel off the desk by USB and s
   the Plugin Host stops answering, loses its sound, or hears nothing of a channel that the desk can hear. It stays dry until
   someone presses Plugins again.
 - Only for channels that reach the PA through Main alone. One that also feeds the sub or bass cab is left out for now.
+- A rack fed from one of the desk's mixes (USB 41 to 56) is a master rack (Glen, 29/12/2026): the mix is a Subgroup that the
+  band goes to in place of Main. "Plugins" takes the mix out of Main (`lr_assign`) and puts the return in; "Dry" puts the mix
+  straight into Main. Its return is left as it is: nothing is copied to it.
 """
 
 from __future__ import annotations
@@ -46,6 +49,8 @@ DEAD_DB = -80.0  # the Plugin Host's meter says nothing is there
 DESK_METERS = 24  # the desk's meters only make sense up to here (docs/DESK.md)
 TRIES = 8  # a return that won't take a value is left alone after this many
 COPIED = ("volume", "mute", "pan")
+MIX_USB = 40  # mix 1 goes to the PC on USB 41, mix 16 on 56 (the desk's own layout)
+KEPT = ("id", "name", "ch", "back", "mix")
 USB = 2 / 3  # what `inputsrc` reads for a channel whose input is USB (read off the real 24R, 29/12/2026); 0 is analogue
 
 Fetch = Callable[[int, str], Any]
@@ -77,7 +82,8 @@ class Plugs:
         self._lock = threading.RLock()
         self._down = threading.Event()
         try:
-            self.racks = [r for r in json.loads(self.path.read_text("utf8"))["racks"] if self._good(r)]
+            kept = json.loads(self.path.read_text("utf8"))["racks"]
+            self.racks = [r | {"mix": r.get("mix", [])} for r in kept if self._good(r)]
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError, KeyError) as e:
@@ -86,7 +92,8 @@ class Plugs:
     @staticmethod
     def _good(r: Any) -> bool:
         return (isinstance(r, dict) and isinstance(r.get("id"), str) and isinstance(r.get("name"), str)
-                and all(isinstance(r.get(k), list) and all(isinstance(c, int) for c in r[k]) for k in ("ch", "back")))
+                and all(isinstance(r.get(k, []), list) and all(isinstance(c, int) for c in r.get(k, []))
+                        for k in ("ch", "back", "mix")) and "ch" in r and "back" in r)
 
     def start(self) -> None:
         threading.Thread(target=self._watch, name="plugin-host", daemon=True).start()
@@ -148,22 +155,22 @@ class Plugs:
             try:
                 wide = 2 if x.get("stereo") else 1
                 src, out = int(x["in"]), int(x["out"])
-                racks.append({"id": str(x["id"]), "name": str(x["name"]),
-                              "ch": [src + 1 + i for i in range(wide)] if src >= 0 else [],
+                usb = [src + 1 + i for i in range(wide)] if src >= 0 else []
+                mix = [u - MIX_USB for u in usb] if usb and all(MIX_USB < u <= MIX_USB + 16 for u in usb) else []
+                racks.append({"id": str(x["id"]), "name": str(x["name"]), "ch": [] if mix else usb, "mix": mix,
                               "back": [out + 1 + i for i in range(wide)] if out >= 0 else [],
                               "mute": bool(x.get("mute")), "fader": float(x.get("fader", 0.0)),
                               "faults": [str(p.get("name")) for p in x.get("plugins") or [] if p.get("fault")]})
             except (KeyError, TypeError, ValueError):
                 continue
         with self._lock:
-            changed = [{k: r[k] for k in ("id", "name", "ch", "back")} for r in racks] != \
-                      [{k: r[k] for k in ("id", "name", "ch", "back")} for r in self.racks]
+            changed = [{k: r[k] for k in KEPT} for r in racks] != [{k: r[k] for k in KEPT} for r in self.racks]
             self.racks, self._rev, self.version = racks, state.get("rev"), str(state.get("version", ""))
         if changed:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.path.with_suffix(".tmp")
-                tmp.write_text(json.dumps({"racks": [{k: r[k] for k in ("id", "name", "ch", "back")} for r in racks]}), "utf8")
+                tmp.write_text(json.dumps({"racks": [{k: r[k] for k in KEPT} for r in racks]}), "utf8")
                 tmp.replace(self.path)
             except OSError as e:
                 log.warning("the racks file couldn't be saved: %s", e)
@@ -186,10 +193,15 @@ class Plugs:
     def _rack(self, rack_id: str) -> dict[str, Any] | None:
         return next((r for r in self.racks if r["id"] == rack_id), None)
 
+    @staticmethod
+    def _src(r: dict[str, Any]) -> list[str]:
+        """The switches that put this rack's own sound straight into Main: a channel's, or a mix's."""
+        return [f"aux/ch{m}/lr_assign" for m in r["mix"]] or [f"line/ch{c}/lr" for c in r["ch"]]
+
     def problem(self, r: dict[str, Any]) -> str:
         """Why this rack can't be switched from here, or nothing."""
         s, link = self.app.settings, self.app.link
-        if not r["ch"] or not r["back"]:
+        if not (r["ch"] or r["mix"]) or not r["back"]:
             return "It has no way in or no way back set in the Plugin Host."
         if not all(1 <= c <= 32 for c in r["ch"] + r["back"]):
             return "It uses a channel the desk hasn't got."
@@ -197,11 +209,21 @@ class Plugs:
         others = {c for o in self.racks if o is not r for c in o["ch"] + o["back"]}
         if any(c in mine or c in others or c in r["ch"] for c in r["back"]):
             return f"Channel {r['back'][0]} is in use on the desk, so it can't be a way back."
-        if any(c in others for c in r["ch"]):
+        if any(c in others for c in r["ch"]) or any(m in o["mix"] for o in self.racks if o is not r for m in r["mix"]):
             return "Another rack uses the same channel."
         for c in r["back"]:  # a return that's on a mic input would put that mic in the PA, not the plugins
             if f"line/ch{c}/inputsrc" in link.state and abs(link.get(f"line/ch{c}/inputsrc") - USB) > 0.1:
                 return f"Channel {c}'s input isn't set to USB on the desk, so the plugins can't come back on it."
+        for m in r["mix"]:
+            if f"aux/ch{m}/lr_assign" not in link.state:
+                return f"The desk doesn't say whether mix {m} is in Main."
+            if f"aux/ch{m}/busmode" in link.state and not 0.25 < link.get(f"aux/ch{m}/busmode") < 0.75:
+                return f"Mix {m} isn't set as a Subgroup on the desk."
+            for c in r["back"]:
+                if link.get(f"line/ch{c}/assign_aux{m}") > 0.5:
+                    return f"Channel {c} feeds mix {m}, so the sound would go round and round. Take it out of that mix."
+        if r["mix"]:
+            return ""
         low = any(link.get(f"line/ch{c}/aux{m['mix']}") > 0.01 for c in r["ch"] for m in s.low_mixes)
         if low or any(p.get("sub_only") and set(p["channels"]) & set(r["ch"]) for p in s.parts):
             return "It also plays through the sub or bass cab. Those aren't switched from here yet."
@@ -210,7 +232,7 @@ class Plugs:
     def where(self, r: dict[str, Any]) -> str:
         """plugins | dry | both | none: what the desk has in Main for this rack."""
         link = self.app.link
-        src = [link.get(f"line/ch{c}/lr") > 0.5 for c in r["ch"]]
+        src = [link.get(k) > 0.5 for k in self._src(r)]
         back = [link.get(f"line/ch{c}/lr") > 0.5 for c in r["back"]]
         if any(src) and any(back):
             return "both"
@@ -221,8 +243,8 @@ class Plugs:
             for r in self.racks:
                 if self.problem(r):
                     continue
-                if key in {f"line/ch{c}/lr" for c in r["ch"] + r["back"]} or \
-                        key in {f"line/ch{c}/{k}" for c in r["back"] for k in COPIED}:
+                if key in self._src(r) or key in {f"line/ch{c}/lr" for c in r["back"]} or \
+                        (not r["mix"] and key in {f"line/ch{c}/{k}" for c in r["back"] for k in COPIED}):
                     return True
         return False
 
@@ -230,6 +252,8 @@ class Plugs:
         """What the return should hold: its channel's fader and mute, and its pan unless that's a pair's spread."""
         link = self.app.link
         out: dict[str, float] = {}
+        if r["mix"]:
+            return out
         single = len(r["ch"]) == 1 and link.get(f"line/ch{r['ch'][0]}/link") < 0.5
         for c, b in zip(r["ch"], r["back"], strict=False):
             for k in COPIED if single else COPIED[:2]:
@@ -240,6 +264,8 @@ class Plugs:
     @staticmethod
     def _rest(r: dict[str, Any]) -> dict[str, float]:
         """A return that's out of Main is left muted with its fader down, so it can't be put back in Main loud by mistake."""
+        if r["mix"]:
+            return {}
         return {f"line/ch{c}/{k}": v for c in r["back"] for k, v in (("mute", 1.0), ("volume", 0.0))}
 
     def _write(self, writes: dict[str, float]) -> None:
@@ -257,7 +283,7 @@ class Plugs:
                 raise Refused("The Plugin Host has no rack like that now.")
             if why := self.problem(r):
                 raise Refused(f"{r['name']}: {why}")
-            src = {f"line/ch{c}/lr": 0.0 if on else 1.0 for c in r["ch"]}
+            src = {k: 0.0 if on else 1.0 for k in self._src(r)}
             back = {f"line/ch{c}/lr": 1.0 if on else 0.0 for c in r["back"]}
             if on:
                 if why := self.down():
@@ -288,10 +314,10 @@ class Plugs:
         """Puts a switch back in one go, in the same order as a press. False if `old` isn't one of ours."""
         from .core import Refused
         link = self.app.link
-        if not any(k.endswith("/lr") for k in old) or not all(self.allowed(k) for k in old):
+        if not any(k.endswith(("/lr", "/lr_assign")) for k in old) or not all(self.allowed(k) for k in old):
             return False
         with self._lock:
-            lrs = {k: v for k, v in old.items() if k.endswith("/lr")}
+            lrs = {k: v for k, v in old.items() if k.endswith(("/lr", "/lr_assign"))}
             rest = {k: v for k, v in old.items() if k not in lrs}
             backs = {f"line/ch{c}/lr" for r in self.racks for c in r["back"]}
             to_plugins = any(v > 0.5 for k, v in lrs.items() if k in backs)
@@ -308,7 +334,7 @@ class Plugs:
                 log.warning("undoing a switch: %s", e)
                 raise Refused("The desk didn't take all of it. Check that channel on the desk.") from e
             for r in self.racks:
-                if any(f"line/ch{c}/lr" in lrs for c in r["ch"] + r["back"]):
+                if any(k in lrs for k in self._src(r) + [f"line/ch{c}/lr" for c in r["back"]]):
                     self.fell.pop(r["id"], None)
                     self._quiet.pop(r["id"], None)
         return True
@@ -337,6 +363,8 @@ class Plugs:
         m = self.meters.get(r["id"])
         lost = ""
         if m and len(m) >= 4:
+            if r["mix"]:  # nothing here meters a mix, so go by what the Plugin Host itself is getting
+                heard = max(m[0], m[1])
             if heard > HEARD_DB and max(m[0], m[1]) < DEAD_DB:
                 lost = "the Plugin Host can't hear the desk"
             elif heard > LOUD_DB and max(m[2], m[3]) < DEAD_DB and not r["mute"] and r["fader"] > -60.0:
@@ -349,7 +377,7 @@ class Plugs:
 
     def _fall(self, r: dict[str, Any], why: str) -> None:
         try:  # the channel's own strip first: the return has nothing in it anyway
-            self._write({f"line/ch{c}/lr": 1.0 for c in r["ch"]})
+            self._write({k: 1.0 for k in self._src(r)})
             self._write({f"line/ch{c}/lr": 0.0 for c in r["back"]})
             self._write(self._rest(r))
         except (WriteRefused, OSError) as e:
@@ -387,8 +415,8 @@ class Plugs:
                 problem = self.problem(r) if known else ""
                 if where == "plugins" and not problem and (down or not app.control):
                     stuck.append(r["name"])
-                racks.append({"id": r["id"], "name": r["name"], "from": r["ch"], "back": r["back"], "where": where,
-                              "problem": problem, "faults": r.get("faults", []), "fell": self.fell.get(r["id"])})
+                racks.append({"id": r["id"], "name": r["name"], "from": r["ch"], "mix": r["mix"], "back": r["back"],
+                              "where": where, "problem": problem, "faults": r.get("faults", []), "fell": self.fell.get(r["id"])})
             on = [r["name"] for r in racks if r["where"] == "plugins"]
             alarm = ""
             if stuck and down:

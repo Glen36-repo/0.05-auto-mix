@@ -222,6 +222,79 @@ def test_a_return_on_a_mic_input_is_refused(app, desk, host):
     assert rack(app)["problem"] == ""
 
 
+def master(app, desk, host, **more):
+    """A master rack: mixes 13 and 14 as a stereo Subgroup out on USB 53 and 54, back on channels 29 and 30."""
+    for k, v in ({"aux/ch13/lr_assign": 1.0, "aux/ch14/lr_assign": 1.0, "aux/ch13/busmode": 0.5, "aux/ch14/busmode": 0.5,
+                 "line/ch29/lr": 0.0, "line/ch30/lr": 0.0, "line/ch29/assign_aux13": 0.0, "line/ch29/assign_aux14": 0.0,
+                 "line/ch30/assign_aux13": 0.0, "line/ch30/assign_aux14": 0.0, "line/ch29/inputsrc": 0.667,
+                 "line/ch30/inputsrc": 0.667} | more).items():
+        desk.values[k] = v
+        app.link.state[k] = v
+    host.racks = [Host.rack("m", "MASTER", 52, 28, stereo=True)]
+    host.levels = {"m": [-12.0, -12.0, -10.0, -10.0, -3.0]}
+    host.rev += 1
+    wait(lambda: [r["id"] for r in app.plugs.racks] == ["m"], what="the master rack")
+
+
+def test_a_master_rack_swaps_a_mix_for_its_return(app, desk, host):
+    master(app, desk, host)
+    r = rack(app, "m")
+    assert (r["mix"], r["from"], r["back"], r["where"], r["problem"]) == ([13, 14], [], [29, 30], "dry", "")
+    app.set_control(True)
+    before = {k: v for k, v in desk.values.items() if k.startswith(("line/ch29/", "line/ch30/"))}
+    desk.writes.clear()
+    app.plugs.switch("m", True)
+    mixes = lambda: {desk.values["aux/ch13/lr_assign"], desk.values["aux/ch14/lr_assign"]}  # noqa: E731
+    backs = lambda: {lr(desk, 29), lr(desk, 30)}  # noqa: E731
+    wait(lambda: mixes() == {0.0} and backs() == {1.0}, what="the mix out of Main and its return in")
+    assert {k for k, _ in desk.writes} == {"aux/ch13/lr_assign", "aux/ch14/lr_assign", "line/ch29/lr", "line/ch30/lr"}
+    assert app.snapshot()["plugins"]["armed"]
+    time.sleep(0.5)                                      # nothing is copied to a master's return
+    assert {k: v for k, v in desk.values.items() if k in before and not k.endswith("/lr")} == \
+        {k: v for k, v in before.items() if not k.endswith("/lr")}
+    host.up = False                                      # the Plugin Host goes: the whole PA is back in Main by itself
+    wait(lambda: mixes() == {1.0} and backs() == {0.0}, what="the mix back in Main")
+    keys = [k for k, _ in desk.writes]
+    assert keys.index("aux/ch13/lr_assign", 4) < keys.index("line/ch29/lr", 4)      # the band first, then the return out
+    assert "stopped answering" in rack(app, "m")["fell"]["why"]
+    assert all(desk.values[f"line/ch29/{k}"] == before[f"line/ch29/{k}"] for k in ("mute", "volume"))
+
+
+def test_a_master_rack_goes_dry_when_nothing_comes_out_and_undo_is_at_once(app, desk, host):
+    master(app, desk, host)
+    app.set_control(True)
+    app.plugs.switch("m", True)
+    wait(lambda: lr(desk, 29) == 1.0, what="on")
+    app.undo()
+    wait(lambda: desk.values["aux/ch13/lr_assign"] == 1.0 and lr(desk, 29) == 0.0, what="undone")
+    app.plugs.switch("m", True)
+    wait(lambda: lr(desk, 29) == 1.0, what="on again")
+    host.levels = {"m": [-12.0, -12.0, -100.0, -100.0, -100.0]}          # the band goes in, nothing comes out
+    wait(lambda: desk.values["aux/ch13/lr_assign"] == 1.0 and lr(desk, 29) == 0.0, what="back to dry")
+    assert "nothing is coming out" in rack(app, "m")["fell"]["why"]
+
+
+def test_what_a_master_rack_needs(app, desk, host):
+    master(app, desk, host, **{"aux/ch13/busmode": 0.0})
+    assert "isn't set as a Subgroup" in rack(app, "m")["problem"]
+    master(app, desk, host, **{"line/ch30/assign_aux13": 1.0})
+    assert "round and round" in rack(app, "m")["problem"]
+    master(app, desk, host, **{"line/ch29/inputsrc": 0.0})
+    assert "isn't set to USB" in rack(app, "m")["problem"]
+    app.set_control(True)
+    with pytest.raises(Refused):
+        app.plugs.switch("m", True)
+    for key in ("aux/ch13/lr_assign", "aux/ch13/volume", "aux/ch13/mute", "aux/ch1/lr_assign", "line/ch29/volume"):
+        with pytest.raises(WriteRefused):                # not even its own mix while it has a problem, and never a monitor
+            app.link.write(key, 0.0)
+    master(app, desk, host)
+    app.link.write("aux/ch13/lr_assign", 1.0)
+    for key in ("aux/ch13/volume", "aux/ch13/mute", "aux/ch13/busmode", "aux/ch1/lr_assign", "line/ch29/volume",
+                "line/ch29/mute"):
+        with pytest.raises(WriteRefused):
+            app.link.write(key, 0.0)
+
+
 def test_what_it_wont_switch(app, desk, host):
     app.set_control(True)
     host.racks = [Host.rack("b", "BASS", 5, 27), Host.rack("d", "DRUMS", 8, 28, stereo=True), Host.rack("x", "CHRIS", 1, 6),
