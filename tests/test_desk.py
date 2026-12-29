@@ -115,3 +115,28 @@ def test_finds_the_desk_by_its_broadcast():
     threading.Thread(target=shout).start()
     found = discover(3, port=port)
     assert found and found[0] == "127.0.0.1" and found[2] == "SN24R"
+
+
+def test_an_announcement_that_led_nowhere_is_passed_over():
+    """Universal Control on the same PC announces the desk too, from a port that isn't the desk's (29/12/2026)."""
+    import threading
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    pkt = b"UC\x00\x01" + b"\0" * 28 + b"StudioLive 24R\0AUD\0SN24R\0"
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as desk:
+        other.bind(("127.0.0.1", 0))
+        desk.bind(("127.0.0.1", 0))
+
+        def shout():
+            for _ in range(3):
+                time.sleep(0.2)
+                other.sendto(pkt, ("127.0.0.1", port))
+            desk.sendto(pkt, ("127.0.0.1", port))
+
+        t = threading.Thread(target=shout)
+        t.start()
+        found = discover(3, port=port, skip={("127.0.0.1", other.getsockname()[1])})
+        t.join()
+        assert found and found[1] == desk.getsockname()[1]

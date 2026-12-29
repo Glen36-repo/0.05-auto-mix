@@ -10,6 +10,7 @@
 - **Tried on the real 24R on 28/12/2026, no speakers plugged in:** Plugins, Dry, the return following its channel, and going back to dry when the Plugin Host was closed all worked. Not tried yet: with a band playing, the Plugin Host's sound switched off, and a rack that goes silent.
 - A rack is refused when its return channel's input isn't USB on the desk. On 29/12 the returns were found still on mic inputs, so the PA would have got a mic and not the plugins.
 - Dry, and the safety net, leave the return muted with its fader down.
+- Finding the desk: an announcement that leads nowhere is passed over for half a minute. With the desk's network cable out, the laptop itself was heard announcing a StudioLive 24R (most likely Universal Control, by USB), and the app kept trying that.
 - Undo of Plugins or Dry is now at once, like the press. On the desk it faded, and the channel was out of Main for four and a half seconds.
 
 ## 0.8.0 (28/12/2026)

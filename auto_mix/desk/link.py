@@ -12,7 +12,7 @@ import select
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from . import protocol as p
@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 
 CONNECT_S = 5.0
 STATE_S = 10.0
+NOT_IT_S = 30.0  # an announcement that led nowhere isn't followed again for this long
 QUIET_S = 3.0  # no meters for this long, after they had been coming: the link is gone
 # Never written, whatever the allowed list says.
 # Mixes 11 (sub) and 12 (Bass Cab) are the band's own speakers. The others are monitors: there it may only change how much of
@@ -45,8 +46,8 @@ class WriteRefused(PermissionError):
 
 
 def discover(timeout: float, model: str = "StudioLive 24R", serial: str | None = None,
-             port: int = p.DISCOVERY_PORT) -> tuple[str, int, str] | None:
-    """Wait for the desk's broadcast. (address, port, serial) or None."""
+             port: int = p.DISCOVERY_PORT, skip: Collection[tuple[str, int]] = ()) -> tuple[str, int, str] | None:
+    """Wait for the desk's broadcast. (address, port, serial) or None. `skip`: ones that turned out not to be the desk."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
         u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
@@ -63,7 +64,7 @@ def discover(timeout: float, model: str = "StudioLive 24R", serial: str | None =
             except OSError:
                 return None
             found = p.discovery(data)
-            if found and found[0] == model and (serial is None or found[1] == serial):
+            if found and found[0] == model and (serial is None or found[1] == serial) and (host, from_port) not in skip:
                 return host, from_port, found[1]
     return None
 
@@ -80,6 +81,7 @@ class DeskLink:
         self.status = "looking"  # looking | connecting | live | lost
         self.detail = ""
         self.address: tuple[str, int] | None = None
+        self._not_it: dict[tuple[str, int], float] = {}
         self.state: dict[str, Any] = {}
         self.meters_at = 0.0
         self.meter_level: dict[tuple[int, int], tuple[int, ...]] = {}
@@ -138,11 +140,17 @@ class DeskLink:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
+                where = None
                 where = self._find()
                 if where:
                     self._session(*where)
             except (OSError, p.ProtocolError) as e:
                 if not self._stop.is_set():
+                    # Universal Control on this PC announces a desk it reaches by USB, on a port that isn't the desk's and
+                    # never sends settings (seen 29/12/2026, with the desk's network cable out). Leave that one for a while,
+                    # so the desk's own announcement gets its turn.
+                    if where and not self.fixed_host and not self.live:
+                        self._not_it[where] = time.monotonic() + NOT_IT_S
                     if self.live:
                         self.drops += 1
                     self.status, self.detail = "lost", str(e)
@@ -155,7 +163,11 @@ class DeskLink:
             return self.fixed_host, self.fixed_port
         if self.status != "lost":
             self.status = "looking"
-        found = discover(4.0, self.model, self.serial)
+        now = time.monotonic()
+        self._not_it = {k: t for k, t in self._not_it.items() if t > now}
+        found = discover(4.0, self.model, self.serial, skip=self._not_it)
+        if not found:
+            self._not_it.clear()  # nothing else is announcing: the one that failed may be the desk after all
         return (found[0], found[1]) if found else None
 
     def _await_state(self, s: socket.socket, split: p.Splitter) -> tuple[dict[str, Any], list[tuple[str, bytes]]]:
