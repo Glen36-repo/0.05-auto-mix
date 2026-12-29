@@ -197,6 +197,31 @@ def test_undoing_dry_goes_back_to_plugins_only_if_they_are_there(app, desk, host
     wait(lambda: lr(desk, 1) == 0.0 and lr(desk, 26) == 1.0, what="back on its plugins")
 
 
+def test_dry_leaves_the_return_muted_and_down(app, desk, host):
+    on(app, desk)
+    app.plugs.switch("s1", False)
+    wait(lambda: lr(desk, 26) == 0.0 and desk.values["line/ch26/mute"] == 1.0 and desk.values["line/ch26/volume"] == 0.0,
+         what="the return put away")
+    assert desk.values["line/ch1/mute"] == 0.0 and desk.values["line/ch1/volume"] > 0.1  # the channel's own strip isn't touched
+    app.plugs.switch("s1", True)
+    wait(lambda: lr(desk, 26) == 1.0 and desk.values["line/ch26/mute"] == 0.0, what="on its plugins again, and heard")
+    host.sound = False
+    wait(lambda: lr(desk, 1) == 1.0 and desk.values["line/ch26/mute"] == 1.0 and desk.values["line/ch26/volume"] == 0.0,
+         what="the same after the safety net")
+
+
+def test_a_return_on_a_mic_input_is_refused(app, desk, host):
+    """On the real desk, 29/12/2026: the returns were still on analogue inputs, one of them on a singer's mic."""
+    app.set_control(True)
+    desk.values["line/ch26/inputsrc"] = 0.0
+    app.link.state["line/ch26/inputsrc"] = 0.0
+    assert "isn't set to USB" in rack(app)["problem"]
+    with pytest.raises(Refused, match="USB"):
+        app.plugs.switch("s1", True)
+    app.link.state["line/ch26/inputsrc"] = 0.667
+    assert rack(app)["problem"] == ""
+
+
 def test_what_it_wont_switch(app, desk, host):
     app.set_control(True)
     host.racks = [Host.rack("b", "BASS", 5, 27), Host.rack("d", "DRUMS", 8, 28, stereo=True), Host.rack("x", "CHRIS", 1, 6),

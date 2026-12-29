@@ -46,6 +46,7 @@ DEAD_DB = -80.0  # the Plugin Host's meter says nothing is there
 DESK_METERS = 24  # the desk's meters only make sense up to here (docs/DESK.md)
 TRIES = 8  # a return that won't take a value is left alone after this many
 COPIED = ("volume", "mute", "pan")
+USB = 2 / 3  # what `inputsrc` reads for a channel whose input is USB (read off the real 24R, 29/12/2026); 0 is analogue
 
 Fetch = Callable[[int, str], Any]
 
@@ -198,6 +199,9 @@ class Plugs:
             return f"Channel {r['back'][0]} is in use on the desk, so it can't be a way back."
         if any(c in others for c in r["ch"]):
             return "Another rack uses the same channel."
+        for c in r["back"]:  # a return that's on a mic input would put that mic in the PA, not the plugins
+            if f"line/ch{c}/inputsrc" in link.state and abs(link.get(f"line/ch{c}/inputsrc") - USB) > 0.1:
+                return f"Channel {c}'s input isn't set to USB on the desk, so the plugins can't come back on it."
         low = any(link.get(f"line/ch{c}/aux{m['mix']}") > 0.01 for c in r["ch"] for m in s.low_mixes)
         if low or any(p.get("sub_only") and set(p["channels"]) & set(r["ch"]) for p in s.parts):
             return "It also plays through the sub or bass cab. Those aren't switched from here yet."
@@ -233,6 +237,11 @@ class Plugs:
                     out[f"line/ch{b}/{k}"] = round(link.get(f"line/ch{c}/{k}"), 5)
         return out
 
+    @staticmethod
+    def _rest(r: dict[str, Any]) -> dict[str, float]:
+        """A return that's out of Main is left muted with its fader down, so it can't be put back in Main loud by mistake."""
+        return {f"line/ch{c}/{k}": v for c in r["back"] for k, v in (("mute", 1.0), ("volume", 0.0))}
+
     def _write(self, writes: dict[str, float]) -> None:
         for k, v in writes.items():
             self.app.link.write(k, v)
@@ -261,7 +270,7 @@ class Plugs:
             else:
                 if self.where(r) == "dry":
                     raise Refused(f"{r['name']} is already dry.")
-                steps = [back, src]
+                steps = [back, src, self._rest(r)]
             before = {k: round(app.link.get(k), 5) for step in steps for k in step}
             try:
                 for step in steps:
@@ -342,6 +351,7 @@ class Plugs:
         try:  # the channel's own strip first: the return has nothing in it anyway
             self._write({f"line/ch{c}/lr": 1.0 for c in r["ch"]})
             self._write({f"line/ch{c}/lr": 0.0 for c in r["back"]})
+            self._write(self._rest(r))
         except (WriteRefused, OSError) as e:
             log.warning("%s couldn't be put back to dry: %s", r["name"], e)
             return
